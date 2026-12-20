@@ -1,0 +1,9 @@
+/backend/vendor/
+/backend/.env
+/backend/storage/*.key
+/mobile_flutter/.dart_tool/
+/mobile_flutter/build/
+/mobile_flutter/.flutter-plugins*
+*.apk
+*.aab
+*.jks

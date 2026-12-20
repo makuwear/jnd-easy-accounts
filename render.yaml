@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: jnd-easy-accounts-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        value: "1GDC96E51ANpWqKlVnDqVNveMGG2bM8mn"
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_KEY
+        generateValue: true
+      - key: GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: SUPER_ADMIN_EMAIL
+        value: "ask.gunjmehta@gmail.com"
+      - key: SUPER_ADMIN_PASSWORD
+        sync: false

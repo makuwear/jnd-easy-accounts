@@ -1,0 +1,382 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../core/state/app_state.dart';
+import '../../core/theme/app_theme.dart';
+import '../stock/stock_screens.dart';
+import 'currency_picker_screen.dart';
+import 'payment_subscription_screen.dart';
+
+class ConfigurationMenuScreen extends StatelessWidget {
+  const ConfigurationMenuScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final items = [
+      ('Features', Icons.toggle_on, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeaturesScreen()))),
+      ('Currency (All Countries)', Icons.currency_exchange, () async {
+        final c = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const CurrencyPickerScreen()));
+        if (c != null) {
+          await app.api.put('/company', {
+            'currency_code': c['code'],
+            'currency_name': c['name'],
+            'currency_symbol': c['symbol'],
+            'decimal_precision': c['decimal_precision'],
+          });
+          final refreshed = await app.api.get('/company');
+          await app.selectCompany(Map<String, dynamic>.from(refreshed['company']));
+        }
+      }),
+      ('Date Format & Mode', Icons.calendar_today, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DateAndDisplayStringsScreen()))),
+      ('Units & Precision', Icons.straighten, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UnitsListScreen()))),
+      ('Company Users & Access', Icons.people, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CompanyUsersScreen()))),
+      ('Subscription & Payments', Icons.payment, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentSubscriptionScreen()))),
+    ];
+
+    return Scaffold(
+      appBar: LegacyAppBar(title: (app.activeCompany?['name'] ?? '').toString(), subtitle: 'Configuration'),
+      body: ListView.separated(
+        padding: const EdgeInsets.all(8),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 6),
+        itemBuilder: (_, i) {
+          final (title, icon, onTap) = items[i];
+          return Card(
+            child: ListTile(
+              leading: Icon(icon, color: AppTheme.primaryDark),
+              title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onTap,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class FeaturesScreen extends StatefulWidget {
+  const FeaturesScreen({super.key});
+
+  @override
+  State<FeaturesScreen> createState() => _FeaturesScreenState();
+}
+
+class _FeaturesScreenState extends State<FeaturesScreen> {
+  static const featureKeys = [
+    ('AllowMultiCurrency', 'Multi-Currency'),
+    ('ShowBhavInVoucher', 'Show Bhav in Voucher'),
+    ('ShowExtraChargeRate', 'Show Extra Charge Rate'),
+    ('AllowFutureVoucher', 'Allow Future Voucher'),
+    ('EnableGST', 'Enable GST / Tax'),
+    ('PartyWicePriceList', 'Party-wise Price List'),
+    ('EnableExcelImport', 'Enable Excel Import'),
+    ('ShowAccountGroup', 'Show Account Group'),
+    ('ShowItemizedSales', 'Itemized Sales'),
+    ('ShowItemizedPurchase', 'Itemized Purchase'),
+    ('ShowItemizedPayment', 'Itemized Payment'),
+    ('ShowItemizedReceipt', 'Itemized Receipt'),
+    ('AutoPostPoneToDo', 'Auto Postpone ToDo'),
+  ];
+  late Map<String, bool> values;
+  bool saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final app = context.read<AppState>();
+    values = {for (final (k, _) in featureKeys) k: app.isFeatureEnabled(k)};
+  }
+
+  Future<void> _save() async {
+    setState(() => saving = true);
+    final payload = {for (final e in values.entries) e.key: e.value ? 'Yes' : 'No'};
+    await context.read<AppState>().api.post('/configurations', {'settings': payload});
+    await context.read<AppState>().refreshCompanyConfig();
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: LegacyAppBar(
+        title: 'Features',
+        actions: [IconButton(icon: const Icon(Icons.save), onPressed: saving ? null : _save)],
+      ),
+      body: ListView(
+        children: [
+          for (final (k, label) in featureKeys)
+            CheckboxListTile(
+              title: Text(label),
+              activeColor: AppTheme.primaryDark,
+              value: values[k] ?? false,
+              onChanged: (v) => setState(() => values[k] = v ?? false),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: ElevatedButton(onPressed: saving ? null : _save, child: const Text('SAVE FEATURES')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DateAndDisplayStringsScreen extends StatefulWidget {
+  const DateAndDisplayStringsScreen({super.key});
+
+  @override
+  State<DateAndDisplayStringsScreen> createState() => _DateAndDisplayStringsScreenState();
+}
+
+class _DateAndDisplayStringsScreenState extends State<DateAndDisplayStringsScreen> {
+  static const formats = [
+    'yyyy-MM-dd', 'yyyy-MMM-dd', 'yy-MM-dd', 'dd-MM-yyyy', 'dd-MMM-yyyy', 'MM-dd-yyyy',
+  ];
+  late String dateFormat;
+  late String mode;
+  late String drCrPos;
+  late TextEditingController drCtrl;
+  late TextEditingController crCtrl;
+  late TextEditingController multCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final cfg = context.read<AppState>().companyConfig;
+    dateFormat = formats.contains(cfg['DateFormat']) ? cfg['DateFormat']! : 'yyyy-MM-dd';
+    mode = cfg['Mode'] == 'Trading' ? 'Trading' : 'Simple';
+    drCrPos = cfg['Short_DrCr_Position'] == 'Suffix' ? 'Suffix' : 'Prefix';
+    drCtrl = TextEditingController(text: cfg['Short_Debit'] ?? '+');
+    crCtrl = TextEditingController(text: cfg['Short_Credit'] ?? '-');
+    multCtrl = TextEditingController(text: cfg['MultiplierInPrint'] ?? '1');
+  }
+
+  Future<void> _save() async {
+    final app = context.read<AppState>();
+    await app.api.post('/configurations', {
+      'settings': {
+        'DateFormat': dateFormat,
+        'Mode': mode,
+        'Short_Debit': drCtrl.text,
+        'Short_Credit': crCtrl.text,
+        'Short_DrCr_Position': drCrPos,
+        'MultiplierInPrint': multCtrl.text,
+      }
+    });
+    await app.refreshCompanyConfig();
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: LegacyAppBar(title: 'Date, Mode & Display Strings', actions: [IconButton(icon: const Icon(Icons.save), onPressed: _save)]),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          DropdownButtonFormField<String>(
+            value: dateFormat,
+            decoration: const InputDecoration(labelText: 'Date Format'),
+            items: formats.map((f) => DropdownMenuItem(value: f, child: Text(f))).toList(),
+            onChanged: (v) => setState(() => dateFormat = v ?? dateFormat),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: mode,
+            decoration: const InputDecoration(labelText: 'Accounting Mode'),
+            items: const ['Simple', 'Trading'].map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+            onChanged: (v) => setState(() => mode = v ?? mode),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: TextField(controller: drCtrl, decoration: const InputDecoration(labelText: 'Debit String'))),
+              const SizedBox(width: 8),
+              Expanded(child: TextField(controller: crCtrl, decoration: const InputDecoration(labelText: 'Credit String'))),
+            ],
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: drCrPos,
+            decoration: const InputDecoration(labelText: 'Dr/Cr Position'),
+            items: const ['Prefix', 'Suffix'].map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
+            onChanged: (v) => setState(() => drCrPos = v ?? drCrPos),
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: multCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Multiplier In Print')),
+          const SizedBox(height: 18),
+          ElevatedButton(onPressed: _save, child: const Text('SAVE SETTINGS')),
+        ],
+      ),
+    );
+  }
+}
+
+class TodosScreen extends StatefulWidget {
+  const TodosScreen({super.key});
+
+  @override
+  State<TodosScreen> createState() => _TodosScreenState();
+}
+
+class _TodosScreenState extends State<TodosScreen> {
+  List<dynamic> todos = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => loading = true);
+    final res = await context.read<AppState>().api.get('/todos');
+    if (mounted) {
+      setState(() {
+        todos = List<dynamic>.from(res['todos'] ?? []);
+        loading = false;
+      });
+    }
+  }
+
+  void _addDialog() {
+    final detailsCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Add ToDo / Reminder'),
+        content: TextField(controller: detailsCtrl, decoration: const InputDecoration(labelText: 'Details *')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
+          ElevatedButton(
+            onPressed: () async {
+              await context.read<AppState>().api.post('/todos', {
+                'todo_date': DateTime.now().toIso8601String(),
+                'details': detailsCtrl.text.trim(),
+              });
+              if (mounted) Navigator.pop(context);
+              _load();
+            },
+            child: const Text('SAVE'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    return Scaffold(
+      appBar: const LegacyAppBar(title: 'ToDo & Reminders'),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView.separated(
+              itemCount: todos.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final t = Map<String, dynamic>.from(todos[i]);
+                return CheckboxListTile(
+                  value: t['is_completed'] == true,
+                  title: Text(t['details'].toString()),
+                  subtitle: Text(app.formatDate(t['todo_date'])),
+                  onChanged: (v) async {
+                    await app.api.put('/todos/${t['id']}', {'is_completed': v == true});
+                    _load();
+                  },
+                );
+              },
+            ),
+      floatingActionButton: FloatingActionButton(onPressed: _addDialog, child: const Icon(Icons.add)),
+    );
+  }
+}
+
+class CompanyUsersScreen extends StatefulWidget {
+  const CompanyUsersScreen({super.key});
+
+  @override
+  State<CompanyUsersScreen> createState() => _CompanyUsersScreenState();
+}
+
+class _CompanyUsersScreenState extends State<CompanyUsersScreen> {
+  List<dynamic> users = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final res = await context.read<AppState>().api.get('/company/users');
+    if (mounted) {
+      setState(() {
+        users = List<dynamic>.from(res['users'] ?? []);
+        loading = false;
+      });
+    }
+  }
+
+  void _addUser() {
+    final emailCtrl = TextEditingController();
+    String role = 'Limited';
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Share Company Access'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'User Email *')),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: role,
+              items: const ['Admin', 'Limited'].map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+              onChanged: (v) => role = v ?? 'Limited',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
+          ElevatedButton(
+            onPressed: () async {
+              await context.read<AppState>().api.post('/company/users', {
+                'email': emailCtrl.text.trim(),
+                'access_type': role,
+              });
+              if (mounted) Navigator.pop(context);
+              _load();
+            },
+            child: const Text('SHARE'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: const LegacyAppBar(title: 'Company Users'),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView.separated(
+              itemCount: users.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final u = Map<String, dynamic>.from(users[i]);
+                return ListTile(
+                  title: Text(u['user_name']?.toString() ?? u['email'].toString()),
+                  subtitle: Text(u['email']?.toString() ?? ''),
+                  trailing: Chip(label: Text(u['access_type'].toString())),
+                );
+              },
+            ),
+      floatingActionButton: FloatingActionButton(onPressed: _addUser, child: const Icon(Icons.person_add)),
+    );
+  }
+}
