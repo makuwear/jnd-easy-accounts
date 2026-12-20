@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\MasterController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PaymentGatewayController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\Api\VoucherController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,6 +45,12 @@ Route::prefix('v1')->group(function () {
             Route::get('/company/users', [CompanyController::class, 'companyUsers']);
             Route::post('/company/users', [CompanyController::class, 'addCompanyUser']);
             Route::post('/company/backup-drive', [CompanyController::class, 'backupToDrive']);
+
+            // High-speed 10-second Sync & Cloud Backup/Restore
+            Route::get('/sync/bootstrap', [SyncController::class, 'bootstrap']);
+            Route::post('/sync/push', [SyncController::class, 'push']);
+            Route::get('/company/backups', [SyncController::class, 'listBackups']);
+            Route::get('/company/backup/latest', [SyncController::class, 'latestBackup']);
 
             // Ledgers & Account Groups
             Route::get('/ledgers', [MasterController::class, 'ledgers']);

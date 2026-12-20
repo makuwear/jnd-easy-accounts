@@ -312,43 +312,72 @@ class VoucherPostingService
 
     public function recalculateCompanyBalances(Company $company): void
     {
-        $sums = VoucherEntry::where('company_id', $company->id)
-            ->where('is_deleted', false)
-            ->selectRaw('ledger_id, COALESCE(SUM(amount_currency1),0) as s1, COALESCE(SUM(amount_currency2),0) as s2, COALESCE(SUM(amount_currency3),0) as s3')
-            ->groupBy('ledger_id')
-            ->get()
-            ->keyBy('ledger_id');
+        // Fast single-query bulk balance recalculation on PostgreSQL
+        DB::statement("
+            UPDATE ledgers l
+            SET
+                current_balance_currency1 = l.opening_balance_currency1 + COALESCE(ve.s1, 0),
+                current_balance_currency2 = l.opening_balance_currency2 + COALESCE(ve.s2, 0),
+                current_balance_currency3 = l.opening_balance_currency3 + COALESCE(ve.s3, 0),
+                updated_at = NOW()
+            FROM (
+                SELECT ledger_id,
+                       SUM(amount_currency1) AS s1,
+                       SUM(amount_currency2) AS s2,
+                       SUM(amount_currency3) AS s3
+                FROM voucher_entries
+                WHERE company_id = ? AND is_deleted = false
+                GROUP BY ledger_id
+            ) ve
+            WHERE l.company_id = ? AND l.is_deleted = false AND l.id = ve.ledger_id
+        ", [$company->id, $company->id]);
 
-        $ledgers = Ledger::where('company_id', $company->id)->where('is_deleted', false)->get();
-        foreach ($ledgers as $ledger) {
-            $row = $sums->get($ledger->id);
-            $ledger->update([
-                'current_balance_currency1' => $ledger->opening_balance_currency1 + ($row ? (float) $row->s1 : 0.0),
-                'current_balance_currency2' => $ledger->opening_balance_currency2 + ($row ? (float) $row->s2 : 0.0),
-                'current_balance_currency3' => $ledger->opening_balance_currency3 + ($row ? (float) $row->s3 : 0.0),
-            ]);
-        }
+        DB::statement("
+            UPDATE ledgers l
+            SET
+                current_balance_currency1 = l.opening_balance_currency1,
+                current_balance_currency2 = l.opening_balance_currency2,
+                current_balance_currency3 = l.opening_balance_currency3,
+                updated_at = NOW()
+            WHERE l.company_id = ? AND l.is_deleted = false
+              AND NOT EXISTS (
+                  SELECT 1 FROM voucher_entries ve
+                  WHERE ve.company_id = l.company_id AND ve.ledger_id = l.id AND ve.is_deleted = false
+              )
+        ", [$company->id]);
     }
 
     public function recalculateCompanyStock(Company $company): void
     {
-        $sums = VoucherItem::where('company_id', $company->id)
-            ->where('is_deleted', false)
-            ->whereNotNull('item_id')
-            ->selectRaw('item_id, COALESCE(SUM(quantity),0) as gq, COALESCE(SUM(less_quantity),0) as lq')
-            ->groupBy('item_id')
-            ->get()
-            ->keyBy('item_id');
+        // Fast single-query bulk stock recalculation on PostgreSQL
+        DB::statement("
+            UPDATE items i
+            SET
+                gross_quantity = i.gross_opening_stock + COALESCE(vi.gq, 0),
+                nett_quantity = i.nett_opening_stock + COALESCE(vi.gq, 0) + COALESCE(vi.lq, 0),
+                updated_at = NOW()
+            FROM (
+                SELECT item_id,
+                       SUM(quantity) AS gq,
+                       SUM(less_quantity) AS lq
+                FROM voucher_items
+                WHERE company_id = ? AND is_deleted = false AND item_id IS NOT NULL
+                GROUP BY item_id
+            ) vi
+            WHERE i.company_id = ? AND i.is_deleted = false AND i.is_group = false AND i.id = vi.item_id
+        ", [$company->id, $company->id]);
 
-        $items = Item::where('company_id', $company->id)->where('is_deleted', false)->where('is_group', false)->get();
-        foreach ($items as $item) {
-            $row = $sums->get($item->id);
-            $grossDelta = $row ? (float) $row->gq : 0.0;
-            $lessDelta = $row ? (float) $row->lq : 0.0;
-            $item->update([
-                'gross_quantity' => $item->gross_opening_stock + $grossDelta,
-                'nett_quantity' => $item->nett_opening_stock + $grossDelta + $lessDelta,
-            ]);
-        }
+        DB::statement("
+            UPDATE items i
+            SET
+                gross_quantity = i.gross_opening_stock,
+                nett_quantity = i.nett_opening_stock,
+                updated_at = NOW()
+            WHERE i.company_id = ? AND i.is_deleted = false AND i.is_group = false
+              AND NOT EXISTS (
+                  SELECT 1 FROM voucher_items vi
+                  WHERE vi.company_id = i.company_id AND vi.item_id = i.id AND vi.is_deleted = false
+              )
+        ", [$company->id]);
     }
 }

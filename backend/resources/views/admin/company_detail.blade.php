@@ -3,6 +3,7 @@
 <div class="card" style="margin-bottom:16px;">
   <h2 style="margin-top:0;">{{ $company->name }} ({{ $company->currency_code }} {{ $company->currency_symbol }})</h2>
   <p>Owner: {{ $company->owner?->email }} | Address: {{ $company->address }} {{ $company->city }} {{ $company->state }} | GSTIN: {{ $company->gstin_no }}</p>
+  <a class="btn" href="{{ route('admin.companies.download_backup', $company->id) }}">Download Full JSON Backup</a>
 </div>
 <div class="card" style="margin-bottom:16px;">
   <h3>Ledgers ({{ $ledgers->count() }})</h3>

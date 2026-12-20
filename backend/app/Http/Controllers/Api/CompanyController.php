@@ -222,26 +222,11 @@ class CompanyController extends Controller
         return response()->json(['company_user' => $cu], 201);
     }
 
-    public function backupToDrive(Request $request, GoogleDriveStorageService $drive): JsonResponse
+    public function backupToDrive(Request $request, GoogleDriveStorageService $drive, \App\Http\Controllers\Api\SyncController $sync): JsonResponse
     {
         /** @var Company $company */
         $company = $request->attributes->get('company');
-        $snapshot = [
-            'exported_at' => now()->toIso8601String(),
-            'company' => $company->toArray(),
-            'configurations' => $company->configurations()->get()->toArray(),
-            'ledgers' => $company->ledgers()->where('is_deleted', false)->get()->toArray(),
-            'items' => $company->items()->where('is_deleted', false)->get()->toArray(),
-            'vouchers' => $company->vouchers()->with(['items', 'entries', 'bhavEntries', 'notes'])->where('is_deleted', false)->get()->toArray(),
-        ];
-
-        $fileName = sprintf('company_%d_backup_%s.json', $company->id, now()->format('Ymd_His'));
-        $res = $drive->uploadContent(
-            $fileName,
-            json_encode($snapshot, JSON_PRETTY_PRINT),
-            'application/json',
-            "company_{$company->id}/backups"
-        );
+        $res = $sync->createSnapshot($company, $request->user()->id, $drive);
 
         return response()->json(['message' => 'Backup uploaded.', 'backup' => $res]);
     }

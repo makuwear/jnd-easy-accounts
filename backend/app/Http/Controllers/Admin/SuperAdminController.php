@@ -147,6 +147,18 @@ class SuperAdminController extends Controller
         return back()->with('status', 'Snapshot uploaded via '.$res['storage']);
     }
 
+    public function downloadBackup(int $id, \App\Http\Controllers\Api\SyncController $sync, GoogleDriveStorageService $drive)
+    {
+        $company = Company::findOrFail($id);
+        $snap = $sync->createSnapshot($company, Auth::id(), $drive);
+        $latest = \App\Models\CompanyBackup::findOrFail($snap['backup_id']);
+
+        return response($latest->snapshot_json, 200, [
+            'Content-Type' => 'application/json',
+            'Content-Disposition' => 'attachment; filename="company_'.$company->id.'_backup.json"',
+        ]);
+    }
+
     public function apiLogs(Request $request)
     {
         $query = ApiCallLog::orderByDesc('id');

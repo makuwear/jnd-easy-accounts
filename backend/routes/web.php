@@ -20,6 +20,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/companies', [SuperAdminController::class, 'companies'])->name('companies');
         Route::get('/companies/{id}', [SuperAdminController::class, 'companyData'])->name('companies.show');
         Route::post('/companies/{id}/drive-snapshot', [SuperAdminController::class, 'snapshotToDrive'])->name('companies.snapshot');
+        Route::get('/companies/{id}/download-backup', [SuperAdminController::class, 'downloadBackup'])->name('companies.download_backup');
         Route::get('/api-logs', [SuperAdminController::class, 'apiLogs'])->name('api_logs');
         Route::get('/api-logs/export', [SuperAdminController::class, 'exportApiLogs'])->name('api_logs.export');
         Route::get('/payments', [SuperAdminController::class, 'payments'])->name('payments');
