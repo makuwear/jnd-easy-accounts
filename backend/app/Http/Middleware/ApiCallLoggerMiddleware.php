@@ -59,8 +59,11 @@ class ApiCallLoggerMiddleware
                 $errorMsg = null;
 
                 if ($statusCode >= 400) {
+                    $exDetail = $request->attributes->get('exception_detail');
                     $content = $response->getContent();
-                    $errorMsg = is_string($content) ? mb_substr($content, 0, 1000) : null;
+                    $errorMsg = $exDetail
+                        ? mb_substr((string) $exDetail, 0, 1000)
+                        : (is_string($content) ? mb_substr($content, 0, 1000) : null);
                 } else {
                     $summary = 'HTTP '.$statusCode;
                 }

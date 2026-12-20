@@ -12,7 +12,7 @@
     <button class="btn" type="submit">Filter</button>
   </form>
   <table>
-    <thead><tr><th>Time</th><th>Method</th><th>Endpoint</th><th>User</th><th>Company</th><th>Status</th><th>Latency</th><th>Payload (Masked)</th></tr></thead>
+    <thead><tr><th>Time</th><th>Method</th><th>Endpoint</th><th>User</th><th>Company</th><th>Status</th><th>Latency</th><th>Payload / Error</th></tr></thead>
     <tbody>
       @foreach($logs as $l)
       <tr>
@@ -23,7 +23,12 @@
         <td>{{ $l->company_id ?? '-' }}</td>
         <td class="{{ $l->status_code >= 400 ? 'status-err' : 'status-ok' }}">{{ $l->status_code }}</td>
         <td>{{ $l->latency_ms }} ms</td>
-        <td><code>{{ json_encode($l->request_payload) }}</code></td>
+        <td>
+          <code>{{ json_encode($l->request_payload) }}</code>
+          @if($l->status_code >= 400 && $l->error_message)
+            <div style="color:#c62828;font-size:11px;margin-top:4px;">{{ $l->error_message }}</div>
+          @endif
+        </td>
       </tr>
       @endforeach
     </tbody>

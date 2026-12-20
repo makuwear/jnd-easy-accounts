@@ -23,5 +23,12 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        $exceptions->reportable(function (\Throwable $e) {
+            if (request()) {
+                request()->attributes->set(
+                    'exception_detail',
+                    get_class($e).': '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine()
+                );
+            }
+        });
     })->create();
