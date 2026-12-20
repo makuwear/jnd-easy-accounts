@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.jnd.easyaccounts.jnd_eazy_accounts"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
