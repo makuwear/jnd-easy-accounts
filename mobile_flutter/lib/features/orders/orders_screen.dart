@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 
 class OrdersTabScreen extends StatefulWidget {
   final int initialTab;
@@ -22,6 +23,12 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
   void initState() {
     super.initState();
     tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
+  }
+
+  @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
   }
 
   @override
@@ -98,7 +105,11 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              final partyObj = ledgers.firstWhere((l) => l['id'] == partyId, orElse: () => {'name': 'Party'});
+              if (itemNameCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter Item Name.')));
+                return;
+              }
+              final partyObj = ledgers.firstWhere((l) => toIntOrNull(l['id']) == partyId, orElse: () => {'name': 'Party'});
               final body = {
                 'order_type': type,
                 'order_date': DateTime.now().toIso8601String(),
@@ -140,13 +151,15 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
           title: Text(o['party']?['name']?.toString() ?? 'Order #${o['id']}', style: const TextStyle(fontWeight: FontWeight.bold)),
           subtitle: Text('Due: ${app.formatDate(o['due_date'])} | Items: ${oItems.length} | ${o['note'] ?? ''}'),
           trailing: DropdownButton<String>(
-            value: o['status']?.toString() ?? 'Pending',
+            value: const ['Pending', 'In Progress', 'Completed', 'Cancelled'].contains(o['status']?.toString())
+                ? o['status'].toString()
+                : 'Pending',
             items: const ['Pending', 'In Progress', 'Completed', 'Cancelled'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
             onChanged: (val) async {
               o['status'] = val;
               await app.saveEntityLocalFirst(
                 entity: 'order',
-                existingId: o['id'],
+                existingId: toIntOrNull(o['id']),
                 record: o,
                 pushPayload: {'status': val, 'note': o['note']},
               );

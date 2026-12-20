@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 
 class StockGroupsScreen extends StatefulWidget {
   const StockGroupsScreen({super.key});
@@ -149,7 +150,7 @@ class _ItemsListScreenState extends State<ItemsListScreen> {
                 final it = Map<String, dynamic>.from(items[i]);
                 return ListTile(
                   title: Text((it['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Rate: ${app.formatAmount((it['price_currency1'] ?? 0) as num)} | HSN: ${it['hsn_sac_code'] ?? '-'} | Tax: ${it['tax_rate'] ?? 0}%'),
+                  subtitle: Text('Rate: ${app.formatAmount(it['price_currency1'])} | HSN: ${it['hsn_sac_code'] ?? '-'} | Tax: ${it['tax_rate'] ?? 0}%'),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -217,7 +218,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
       grossStockCtrl.text = (it['gross_opening_stock'] ?? 0).toString();
       nettStockCtrl.text = (it['nett_opening_stock'] ?? 0).toString();
       remarkCtrl.text = (it['remark'] ?? '').toString();
-      underId = it['under_id'];
+      underId = toIntOrNull(it['under_id']);
     } else {
       underId = widget.initialGroupId;
     }
@@ -231,7 +232,12 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
   }
 
   Future<void> _save() async {
-    if (nameCtrl.text.trim().isEmpty) return;
+    if (nameCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.isGroup ? 'Please enter Item Group Name.' : 'Please enter Item Name.')),
+      );
+      return;
+    }
     setState(() => saving = true);
     final app = context.read<AppState>();
     final gross = double.tryParse(grossStockCtrl.text) ?? 0;
@@ -369,10 +375,14 @@ class _UnitsListScreenState extends State<UnitsListScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              final body = {'name': nameCtrl.text, 'short_name': shortCtrl.text, 'unit_precision': int.tryParse(precCtrl.text) ?? 3};
+              if (nameCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter Unit Name.')));
+                return;
+              }
+              final body = {'name': nameCtrl.text.trim(), 'short_name': shortCtrl.text.trim(), 'unit_precision': int.tryParse(precCtrl.text) ?? 3};
               await context.read<AppState>().saveEntityLocalFirst(
                 entity: 'unit',
-                existingId: u?['id'],
+                existingId: toIntOrNull(u?['id']),
                 record: Map<String, dynamic>.from(body),
                 pushPayload: body,
               );
@@ -446,7 +456,11 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
   }
 
   void _addPriceDialog() {
-    int? selectedItemId = items.isNotEmpty ? items.first['id'] : null;
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Create an item in Stock first.')));
+      return;
+    }
+    int? selectedItemId = toIntOrNull(items.first['id']);
     final priceCtrl = TextEditingController();
     final extraCtrl = TextEditingController(text: '0');
     showDialog(
@@ -457,8 +471,8 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<int>(
-              value: selectedItemId,
-              items: items.map((i) => DropdownMenuItem<int>(value: i['id'], child: Text(i['name'].toString()))).toList(),
+              value: items.any((i) => toIntOrNull(i['id']) == selectedItemId) ? selectedItemId : null,
+              items: items.map((i) => DropdownMenuItem<int>(value: toInt(i['id']), child: Text(i['name'].toString()))).toList(),
               onChanged: (v) => selectedItemId = v,
             ),
             const SizedBox(height: 8),
@@ -472,13 +486,17 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
           ElevatedButton(
             onPressed: () async {
               if (selectedItemId == null) return;
-              await context.read<AppState>().api.post('/price-list', {
-                'ledger_id': widget.ledger['id'],
+              final body = {
+                'ledger_id': toInt(widget.ledger['id']),
                 'item_id': selectedItemId,
                 'price_currency1': double.tryParse(priceCtrl.text) ?? 0,
                 'extra_charge_rate1': double.tryParse(extraCtrl.text) ?? 0,
-              });
-              await context.read<AppState>().syncNow();
+              };
+              await context.read<AppState>().saveEntityLocalFirst(
+                entity: 'price_list',
+                record: Map<String, dynamic>.from(body),
+                pushPayload: body,
+              );
               if (mounted) Navigator.pop(context);
               _loadLocal();
             },
@@ -499,11 +517,11 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
         separatorBuilder: (_, __) => const Divider(height: 1),
         itemBuilder: (_, i) {
           final p = Map<String, dynamic>.from(prices[i]);
-          final item = items.firstWhere((e) => e['id'] == p['item_id'], orElse: () => {'name': 'Item #${p['item_id']}'});
+          final item = items.firstWhere((e) => toIntOrNull(e['id']) == toIntOrNull(p['item_id']), orElse: () => {'name': 'Item #${p['item_id']}'});
           return ListTile(
             title: Text(item['name'].toString()),
             subtitle: Text('Extra: ${p['extra_charge_rate1']}'),
-            trailing: Text(app.formatAmount((p['price_currency1'] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
+            trailing: Text(app.formatAmount(p['price_currency1']), style: const TextStyle(fontWeight: FontWeight.bold)),
           );
         },
       ),

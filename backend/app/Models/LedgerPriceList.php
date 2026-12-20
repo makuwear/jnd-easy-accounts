@@ -15,6 +15,14 @@ class LedgerPriceList extends Model
 
     protected function casts(): array
     {
-        return ['is_deleted' => 'boolean'];
+        return [
+            'is_deleted' => 'boolean',
+            'price_currency1' => 'float',
+            'price_currency2' => 'float',
+            'price_currency3' => 'float',
+            'extra_charge_rate1' => 'float',
+            'extra_charge_rate2' => 'float',
+            'extra_charge_rate3' => 'float',
+        ];
     }
 }

@@ -13,6 +13,6 @@ class OrderItem extends Model
 
     protected function casts(): array
     {
-        return ['is_deleted' => 'boolean'];
+        return ['is_deleted' => 'boolean', 'quantity' => 'float'];
     }
 }

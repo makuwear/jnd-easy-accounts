@@ -20,6 +20,9 @@ class BarcodedItem extends Model
             'sale_date' => 'datetime',
             'is_sale' => 'boolean',
             'is_deleted' => 'boolean',
+            'gross_wt' => 'float',
+            'stone_wt' => 'float',
+            'net_wt' => 'float',
         ];
     }
 }

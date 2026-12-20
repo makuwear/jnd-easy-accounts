@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,9 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
+  static const Duration requestTimeout = Duration(seconds: 30);
+  static const Duration transferTimeout = Duration(seconds: 45);
+
   String baseUrl;
   String? token;
   int? companyId;
@@ -49,51 +53,89 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> get(String path, {Map<String, dynamic>? query}) async {
-    final res = await http.get(_uri(path, query), headers: _headers());
-    return _decode(res);
+    return _guard(() async {
+      final res = await http.get(_uri(path, query), headers: _headers()).timeout(requestTimeout);
+      return _decode(res);
+    });
   }
 
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
-    final res = await http.post(
-      _uri(path),
-      headers: _headers(),
-      body: jsonEncode(body ?? {}),
-    );
-    return _decode(res);
+    return _guard(() async {
+      final res = await http
+          .post(
+            _uri(path),
+            headers: _headers(),
+            body: jsonEncode(body ?? {}),
+          )
+          .timeout(requestTimeout);
+      return _decode(res);
+    });
   }
 
   Future<Map<String, dynamic>> put(String path, [Map<String, dynamic>? body]) async {
-    final res = await http.put(
-      _uri(path),
-      headers: _headers(),
-      body: jsonEncode(body ?? {}),
-    );
-    return _decode(res);
+    return _guard(() async {
+      final res = await http
+          .put(
+            _uri(path),
+            headers: _headers(),
+            body: jsonEncode(body ?? {}),
+          )
+          .timeout(requestTimeout);
+      return _decode(res);
+    });
   }
 
   Future<Map<String, dynamic>> delete(String path) async {
-    final res = await http.delete(_uri(path), headers: _headers());
-    return _decode(res);
+    return _guard(() async {
+      final res = await http.delete(_uri(path), headers: _headers()).timeout(requestTimeout);
+      return _decode(res);
+    });
   }
 
   Future<Map<String, dynamic>> uploadFile(String path, String field, File file) async {
-    final req = http.MultipartRequest('POST', _uri(path));
-    req.headers.addAll(_headers(jsonBody: false));
-    req.files.add(await http.MultipartFile.fromPath(field, file.path));
-    final streamed = await req.send();
-    final res = await http.Response.fromStream(streamed);
-    return _decode(res);
+    return _guard(() async {
+      final req = http.MultipartRequest('POST', _uri(path));
+      req.headers.addAll(_headers(jsonBody: false));
+      req.files.add(await http.MultipartFile.fromPath(field, file.path));
+      final streamed = await req.send().timeout(transferTimeout);
+      final res = await http.Response.fromStream(streamed).timeout(transferTimeout);
+      return _decode(res);
+    });
   }
 
   Future<List<int>> downloadBytes(String path, {Map<String, dynamic>? query}) async {
-    final res = await http.get(_uri(path, query), headers: _headers(jsonBody: false));
-    if (res.statusCode >= 400) {
-      throw ApiException(res.statusCode, 'Download failed (${res.statusCode})');
+    return _guard(() async {
+      final res = await http.get(_uri(path, query), headers: _headers(jsonBody: false)).timeout(transferTimeout);
+      if (res.statusCode >= 400) {
+        throw ApiException(res.statusCode, 'Download failed (${res.statusCode})');
+      }
+      return res.bodyBytes;
+    });
+  }
+
+  Future<T> _guard<T>(Future<T> Function() fn) async {
+    try {
+      return await fn();
+    } on ApiException {
+      rethrow;
+    } on SocketException {
+      throw ApiException(0, 'No internet connection (Offline Mode)');
+    } on TimeoutException {
+      throw ApiException(408, 'Cloud server is waking up, please wait a moment');
+    } on http.ClientException catch (e) {
+      throw ApiException(0, 'Connection error: ${e.message}');
     }
-    return res.bodyBytes;
   }
 
   Map<String, dynamic> _decode(http.Response res) {
+    final trimmed = res.body.trimLeft();
+    if (trimmed.startsWith('<')) {
+      throw ApiException(
+        res.statusCode,
+        'Cloud server is waking up or unavailable (${res.statusCode})',
+      );
+    }
+
     dynamic decoded;
     try {
       decoded = res.body.isEmpty ? {} : jsonDecode(res.body);
@@ -101,9 +143,17 @@ class ApiClient {
       decoded = {'message': res.body};
     }
     if (res.statusCode >= 400) {
-      final msg = decoded is Map && decoded['message'] != null
-          ? decoded['message'].toString()
-          : 'Request failed (${res.statusCode})';
+      String msg = 'Request failed (${res.statusCode})';
+      if (decoded is Map) {
+        if (decoded['message'] != null) {
+          msg = decoded['message'].toString();
+        } else if (decoded['errors'] is Map && (decoded['errors'] as Map).isNotEmpty) {
+          final firstErr = (decoded['errors'] as Map).values.first;
+          if (firstErr is List && firstErr.isNotEmpty) {
+            msg = firstErr.first.toString();
+          }
+        }
+      }
       throw ApiException(res.statusCode, msg);
     }
     return decoded is Map<String, dynamic> ? decoded : {'data': decoded};

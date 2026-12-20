@@ -24,6 +24,15 @@ class ApiCallLoggerMiddleware
         $response = $next($request);
 
         if (str_starts_with($request->path(), 'api/') || str_starts_with($request->path(), 'admin/')) {
+            $statusCode = $response->getStatusCode();
+            if ($statusCode === 200 && $request->path() === 'api/v1/sync/bootstrap') {
+                $body = $response->getContent();
+                if (is_string($body) && str_contains($body, '"unchanged":true')) {
+                    $response->headers->set('X-Request-Id', $requestId);
+
+                    return $response;
+                }
+            }
             try {
                 $latencyMs = (int) round((microtime(true) - $start) * 1000);
                 $user = $request->user();
@@ -35,12 +44,17 @@ class ApiCallLoggerMiddleware
                     $companyId = $companyId->id;
                 }
 
-                $payload = $this->maskSensitive($request->except(['file', 'logo', 'attachment']));
+                $payload = $this->maskSensitive($request->except(['file', 'logo', 'attachment', 'snapshot']));
+                if ($request->has('snapshot')) {
+                    $payload['snapshot'] = '[RESTORE_SNAPSHOT]';
+                }
+                if (isset($payload['operations']) && is_array($payload['operations']) && count($payload['operations']) > 10) {
+                    $payload['operations'] = ['count' => count($payload['operations'])];
+                }
                 $headers = collect($request->headers->all())
                     ->only(['accept', 'content-type', 'x-company-id', 'x-app-version', 'x-device-model'])
                     ->toArray();
 
-                $statusCode = $response->getStatusCode();
                 $summary = null;
                 $errorMsg = null;
 

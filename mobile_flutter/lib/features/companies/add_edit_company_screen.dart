@@ -64,7 +64,10 @@ class _AddEditCompanyScreenState extends State<AddEditCompanyScreen> {
   }
 
   Future<void> _save() async {
-    if (nameCtrl.text.trim().isEmpty) return;
+    if (nameCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter Company Name.')));
+      return;
+    }
     setState(() => saving = true);
     final app = context.read<AppState>();
     try {

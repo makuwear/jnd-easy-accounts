@@ -15,7 +15,16 @@ class BhavEntry extends Model
 
     protected function casts(): array
     {
-        return ['bhav_date' => 'datetime', 'is_deleted' => 'boolean'];
+        return [
+            'bhav_date' => 'datetime',
+            'is_deleted' => 'boolean',
+            'debit_amount1' => 'float',
+            'debit_amount2' => 'float',
+            'debit_amount3' => 'float',
+            'credit_amount1' => 'float',
+            'credit_amount2' => 'float',
+            'credit_amount3' => 'float',
+        ];
     }
 
     public function party()

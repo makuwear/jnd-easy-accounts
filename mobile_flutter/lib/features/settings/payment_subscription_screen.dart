@@ -20,14 +20,28 @@ class _PaymentSubscriptionScreenState extends State<PaymentSubscriptionScreen> {
     _load();
   }
 
+  String? error;
+
   Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/payments/transactions');
-    if (mounted) {
-      setState(() {
-        transactions = List<dynamic>.from(res['transactions'] ?? []);
-        loading = false;
-      });
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final res = await context.read<AppState>().api.get('/payments/transactions');
+      if (mounted) {
+        setState(() {
+          transactions = List<dynamic>.from(res['transactions'] ?? []);
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
     }
   }
 
@@ -50,7 +64,9 @@ class _PaymentSubscriptionScreenState extends State<PaymentSubscriptionScreen> {
           Expanded(
             child: loading
                 ? const Center(child: CircularProgressIndicator())
-                : transactions.isEmpty
+                : error != null
+                    ? Center(child: Text(error!, style: const TextStyle(color: Colors.red)))
+                    : transactions.isEmpty
                     ? const Center(child: Text('No payment transactions yet.'))
                     : ListView.separated(
                         itemCount: transactions.length,

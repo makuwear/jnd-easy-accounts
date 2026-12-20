@@ -10,6 +10,6 @@ class Box extends Model
 
     protected function casts(): array
     {
-        return ['is_deleted' => 'boolean'];
+        return ['is_deleted' => 'boolean', 'gross_wt' => 'float'];
     }
 }

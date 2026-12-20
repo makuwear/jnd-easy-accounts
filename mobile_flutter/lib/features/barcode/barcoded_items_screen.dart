@@ -26,6 +26,12 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
   }
 
   @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final rev = context.watch<AppState>().dataRevision;
@@ -42,40 +48,46 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
   }
 
   Future<void> _importExcel() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'xls']);
-    if (res == null || res.files.single.path == null) return;
-    final bytes = await File(res.files.single.path!).readAsBytes();
-    final excel = xl.Excel.decodeBytes(bytes);
-    final app = context.read<AppState>();
-    int imported = 0;
-    for (final table in excel.tables.keys) {
-      final sheet = excel.tables[table]!;
-      for (int r = 1; r < sheet.maxRows; r++) {
-        final row = sheet.row(r);
-        if (row.isEmpty) continue;
-        final body = {
-          'box_number': row.elementAtOrNull(0)?.value?.toString() ?? '',
-          'category_name': row.elementAtOrNull(1)?.value?.toString() ?? '',
-          'product_name': row.elementAtOrNull(2)?.value?.toString() ?? '',
-          'product_code': row.elementAtOrNull(3)?.value?.toString() ?? '',
-          'gross_wt': double.tryParse(row.elementAtOrNull(4)?.value?.toString() ?? '0') ?? 0,
-          'stone_wt': double.tryParse(row.elementAtOrNull(5)?.value?.toString() ?? '0') ?? 0,
-          'net_wt': double.tryParse(row.elementAtOrNull(6)?.value?.toString() ?? '0') ?? 0,
-          'is_sale': false,
-        };
-        if (body['product_code'].toString().isEmpty && body['product_name'].toString().isEmpty) continue;
-        await app.saveEntityLocalFirst(
-          entity: 'barcoded_item',
-          record: Map<String, dynamic>.from(body),
-          pushPayload: body,
-        );
-        imported++;
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'xls']);
+      if (res == null || res.files.single.path == null) return;
+      final bytes = await File(res.files.single.path!).readAsBytes();
+      final excel = xl.Excel.decodeBytes(bytes);
+      final app = context.read<AppState>();
+      int imported = 0;
+      for (final table in excel.tables.keys) {
+        final sheet = excel.tables[table]!;
+        for (int r = 1; r < sheet.maxRows; r++) {
+          final row = sheet.row(r);
+          if (row.isEmpty) continue;
+          final body = {
+            'box_number': row.elementAtOrNull(0)?.value?.toString() ?? '',
+            'category_name': row.elementAtOrNull(1)?.value?.toString() ?? '',
+            'product_name': row.elementAtOrNull(2)?.value?.toString() ?? '',
+            'product_code': row.elementAtOrNull(3)?.value?.toString() ?? '',
+            'gross_wt': double.tryParse(row.elementAtOrNull(4)?.value?.toString() ?? '0') ?? 0,
+            'stone_wt': double.tryParse(row.elementAtOrNull(5)?.value?.toString() ?? '0') ?? 0,
+            'net_wt': double.tryParse(row.elementAtOrNull(6)?.value?.toString() ?? '0') ?? 0,
+            'is_sale': false,
+          };
+          if (body['product_code'].toString().isEmpty && body['product_name'].toString().isEmpty) continue;
+          await app.saveEntityLocalFirst(
+            entity: 'barcoded_item',
+            record: Map<String, dynamic>.from(body),
+            pushPayload: body,
+          );
+          imported++;
+        }
+        break;
       }
-      break;
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $imported barcoded items')));
-      _loadLocal();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $imported barcoded items')));
+        _loadLocal();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Excel import failed: $e')));
+      }
     }
   }
 
@@ -116,6 +128,10 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
+              if (codeCtrl.text.trim().isEmpty || nameCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter Product Code and Name.')));
+                return;
+              }
               final g = double.tryParse(grossCtrl.text) ?? 0;
               final s = double.tryParse(stoneCtrl.text) ?? 0;
               final body = {

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
@@ -146,9 +145,16 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
     );
     if (ok != true) return;
     final app = context.read<AppState>();
-    await app.selectCompany(company);
-    await app.api.delete('/company');
-    _load();
+    try {
+      await app.selectCompany(company);
+      await app.api.delete('/company');
+      if (!mounted) return;
+      _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
+      }
+    }
   }
 
   @override
@@ -325,8 +331,22 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              await context.read<AppState>().api.post('/auth/set-pin', {'pin': ctrl.text});
-              if (mounted) Navigator.pop(context);
+              final pin = ctrl.text.trim();
+              if (pin.length < 4) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PIN must be at least 4 digits.')));
+                return;
+              }
+              try {
+                await context.read<AppState>().api.post('/auth/set-pin', {'pin': pin});
+                if (mounted) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('App PIN updated.')));
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to set PIN: $e')));
+                }
+              }
             },
             child: const Text('SAVE'),
           ),

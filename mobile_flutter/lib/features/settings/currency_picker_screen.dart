@@ -11,8 +11,9 @@ class CurrencyPickerScreen extends StatefulWidget {
 }
 
 class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
-  List<dynamic> currencies = [];
+  List<Map<String, dynamic>> currencies = [];
   bool loading = true;
+  String? error;
   String search = '';
 
   @override
@@ -22,13 +23,25 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/currencies', query: {'search': search});
-    if (mounted) {
-      setState(() {
-        currencies = List<dynamic>.from(res['currencies'] ?? []);
-        loading = false;
-      });
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final list = await context.read<AppState>().getCurrenciesCached(search: search);
+      if (mounted) {
+        setState(() {
+          currencies = list;
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
     }
   }
 
@@ -51,22 +64,33 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
           Expanded(
             child: loading
                 ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: currencies.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final c = Map<String, dynamic>.from(currencies[i]);
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: AppTheme.primaryDark,
-                          child: Text(c['symbol'].toString(), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                : error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(error!, style: const TextStyle(color: Colors.red)),
+                            const SizedBox(height: 8),
+                            ElevatedButton(onPressed: _load, child: const Text('RETRY')),
+                          ],
                         ),
-                        title: Text('${c['code']} — ${c['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('${c['country'] ?? ''} • Decimals: ${c['decimal_precision']}'),
-                        onTap: () => Navigator.pop(context, c),
-                      );
-                    },
-                  ),
+                      )
+                    : ListView.separated(
+                        itemCount: currencies.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final c = currencies[i];
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: AppTheme.primaryDark,
+                              child: Text((c['symbol'] ?? '').toString(), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            ),
+                            title: Text('${c['code']} — ${c['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('${c['country'] ?? ''} • Decimals: ${c['decimal_precision']}'),
+                            onTap: () => Navigator.pop(context, c),
+                          );
+                        },
+                      ),
           ),
         ],
       ),

@@ -49,6 +49,7 @@ Route::prefix('v1')->group(function () {
             // High-speed 10-second Sync & Cloud Backup/Restore
             Route::get('/sync/bootstrap', [SyncController::class, 'bootstrap']);
             Route::post('/sync/push', [SyncController::class, 'push']);
+            Route::post('/sync/restore', [SyncController::class, 'restore']);
             Route::get('/company/backups', [SyncController::class, 'listBackups']);
             Route::get('/company/backup/latest', [SyncController::class, 'latestBackup']);
 

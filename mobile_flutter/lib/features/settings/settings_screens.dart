@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 import '../stock/stock_screens.dart';
 import 'backup_recovery_screen.dart';
 import 'currency_picker_screen.dart';
@@ -19,13 +20,25 @@ class ConfigurationMenuScreen extends StatelessWidget {
       ('Currency (All Countries)', Icons.currency_exchange, () async {
         final c = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const CurrencyPickerScreen()));
         if (c != null) {
-          await app.api.put('/company', {
-            'currency_code': c['code'],
-            'currency_name': c['name'],
-            'currency_symbol': c['symbol'],
-            'decimal_precision': c['decimal_precision'],
-          });
-          await app.syncNow();
+          try {
+            final res = await app.api.put('/company', {
+              'currency_code': c['code'],
+              'currency_name': c['name'],
+              'currency_symbol': c['symbol'],
+              'decimal_precision': toInt(c['decimal_precision'], 2),
+            });
+            if (res['company'] is Map) {
+              await app.updateActiveCompanyLocal(Map<String, dynamic>.from(res['company']));
+            }
+            await app.syncNow();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Currency changed to ${c['code']} (${c['symbol']})')));
+            }
+          } catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Currency update failed: $e')));
+            }
+          }
         }
       }),
       ('Date Format & Mode', Icons.calendar_today, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DateAndDisplayStringsScreen()))),
@@ -93,16 +106,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     setState(() => saving = true);
     final app = context.read<AppState>();
     final payload = {for (final e in values.entries) e.key: e.value ? 'Yes' : 'No'};
-    for (final e in payload.entries) {
-      app.companyConfig[e.key] = e.value;
-    }
-    await app.local.enqueueOp(
-      companyId: app.api.companyId!,
-      entity: 'configuration',
-      action: 'upsert',
-      payload: {'settings': payload},
-    );
-    app.syncNow();
+    await app.saveConfigurationsLocalFirst(payload);
     if (mounted) Navigator.pop(context);
   }
 
@@ -172,14 +176,7 @@ class _DateAndDisplayStringsScreenState extends State<DateAndDisplayStringsScree
       'Short_DrCr_Position': drCrPos,
       'MultiplierInPrint': multCtrl.text,
     };
-    app.companyConfig.addAll(settings);
-    await app.local.enqueueOp(
-      companyId: app.api.companyId!,
-      entity: 'configuration',
-      action: 'upsert',
-      payload: {'settings': settings},
-    );
-    app.syncNow();
+    await app.saveConfigurationsLocalFirst(settings);
     if (mounted) Navigator.pop(context);
   }
 
@@ -266,6 +263,10 @@ class _TodosScreenState extends State<TodosScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
+              if (detailsCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter ToDo details.')));
+                return;
+              }
               final body = {
                 'todo_date': DateTime.now().toIso8601String(),
                 'details': detailsCtrl.text.trim(),
@@ -372,12 +373,26 @@ class _CompanyUsersScreenState extends State<CompanyUsersScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              await context.read<AppState>().api.post('/company/users', {
-                'email': emailCtrl.text.trim(),
-                'access_type': role,
-              });
-              if (mounted) Navigator.pop(context);
-              _load();
+              final email = emailCtrl.text.trim();
+              if (email.isEmpty || !email.contains('@')) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a valid user email.')));
+                return;
+              }
+              try {
+                await context.read<AppState>().api.post('/company/users', {
+                  'email': email,
+                  'access_type': role,
+                });
+                if (mounted) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('User access updated!')));
+                }
+                _load();
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
+                }
+              }
             },
             child: const Text('SHARE'),
           ),

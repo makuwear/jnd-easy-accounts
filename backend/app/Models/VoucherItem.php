@@ -15,6 +15,22 @@ class VoucherItem extends Model
 
     protected function casts(): array
     {
-        return ['is_deleted' => 'boolean'];
+        return [
+            'is_deleted' => 'boolean',
+            'quantity' => 'float',
+            'less_quantity' => 'float',
+            'rate1' => 'float',
+            'rate2' => 'float',
+            'rate3' => 'float',
+            'extra_charge_quantity' => 'float',
+            'extra_charge_rate1' => 'float',
+            'extra_charge_rate2' => 'float',
+            'extra_charge_rate3' => 'float',
+            'total1' => 'float',
+            'total2' => 'float',
+            'total3' => 'float',
+            'taxable_amount' => 'float',
+            'tax_rate' => 'float',
+        ];
     }
 }

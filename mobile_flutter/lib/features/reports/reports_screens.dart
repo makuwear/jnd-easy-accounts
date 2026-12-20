@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 import '../barcode/barcoded_items_screen.dart';
 
 class ReportsMenuScreen extends StatelessWidget {
@@ -92,7 +94,7 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
     double dr = 0;
     double cr = 0;
     for (final v in filtered) {
-      final amt = ((v['amount_currency1'] ?? 0) as num).toDouble();
+      final amt = toDouble(v['amount_currency1']);
       if (['Sales', 'Payment', 'Purchase Return'].contains(v['type'])) {
         dr += amt;
       } else {
@@ -109,8 +111,32 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
   }
 
   Future<void> _exportPdf() async {
-    final bytes = await context.read<AppState>().api.downloadBytes('/reports/export-pdf', query: {'type': 'day-summary'});
-    await Printing.layoutPdf(onLayout: (_) async => Uint8List.fromList(bytes));
+    final app = context.read<AppState>();
+    try {
+      final bytes = await app.api.downloadBytes('/reports/export-pdf', query: {'type': 'day-summary'});
+      await Printing.layoutPdf(onLayout: (_) async => Uint8List.fromList(bytes));
+      return;
+    } catch (_) {}
+
+    final doc = pw.Document();
+    doc.addPage(
+      pw.MultiPage(
+        build: (_) => [
+          pw.Text('${app.activeCompany?['name'] ?? 'Eazy Accounts'} - DAY SUMMARY',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 6),
+          pw.Text('Dr: ${app.formatAmount(totalDr)}   Cr: ${app.formatAmount(totalCr)}'),
+          pw.Divider(),
+          for (final v in vouchers)
+            pw.Text(
+              '${app.formatDate(v['voucher_date'])} | ${v['type']} #${v['voucher_number'] ?? v['id']} | '
+              '${v['party_ledger']?['name'] ?? '-'} | ${app.formatAmount(v['amount_currency1'])}',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+        ],
+      ),
+    );
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
   }
 
   @override
@@ -157,7 +183,7 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
                 return ListTile(
                   title: Text('${v['type']} • ${v['party_ledger']?['name'] ?? '-'}'),
                   subtitle: Text('${app.formatDate(v['voucher_date'])} | #${v['voucher_number']}'),
-                  trailing: Text(app.formatAmount((v['amount_currency1'] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  trailing: Text(app.formatAmount(v['amount_currency1']), style: const TextStyle(fontWeight: FontWeight.bold)),
                 );
               },
             ),
@@ -205,7 +231,7 @@ class _BookReportScreenState extends State<BookReportScreen> {
       filtered = target == null ? all : all.where((v) => v['type'] == target).toList();
     }
     filtered.sort((a, b) => (b['voucher_date'] ?? '').toString().compareTo((a['voucher_date'] ?? '').toString()));
-    final sum = filtered.fold<double>(0, (s, v) => s + ((v['amount_currency1'] ?? 0) as num).toDouble());
+    final sum = filtered.fold<double>(0, (s, v) => s + toDouble(v['amount_currency1']));
     if (mounted) {
       setState(() {
         rows = filtered;
@@ -236,7 +262,7 @@ class _BookReportScreenState extends State<BookReportScreen> {
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (_, i) {
                 final r = Map<String, dynamic>.from(rows[i]);
-                final amt = (r['amount_currency1'] ?? 0) as num;
+                final amt = toDouble(r['amount_currency1']);
                 return ListTile(
                   title: Text(r['party_ledger']?['name']?.toString() ?? r['type']?.toString() ?? ''),
                   subtitle: Text('${app.formatDate(r['voucher_date'])} | #${r['voucher_number'] ?? ''}'),
@@ -273,15 +299,25 @@ class _LedgerStatementScreenState extends State<LedgerStatementScreen> {
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
     final allVouchers = await app.local.getEntities(app.api.companyId!, 'voucher');
-    opening = ((widget.ledger['opening_balance_currency1'] ?? 0) as num).toDouble();
-    final matched = allVouchers.where((v) => v['party_ledger_id'] == widget.ledger['id']).toList()
+    final ledgerId = toIntOrNull(widget.ledger['id']);
+    opening = toDouble(widget.ledger['opening_balance_currency1']);
+    final matched = allVouchers.where((v) {
+      final pId = toIntOrNull(v['party_ledger_id']);
+      final cId = toIntOrNull(v['voucher_ledger_id']);
+      return pId == ledgerId || cId == ledgerId;
+    }).toList()
       ..sort((a, b) => (a['voucher_date'] ?? '').toString().compareTo((b['voucher_date'] ?? '').toString()));
 
     double running = opening;
     final built = <Map<String, dynamic>>[];
     for (final v in matched) {
-      final amt = ((v['amount_currency1'] ?? 0) as num).toDouble();
-      final signed = ['Sales', 'Payment', 'Purchase Return'].contains(v['type']) ? -amt : amt;
+      final amt = toDouble(v['amount_currency1']);
+      final isDebitParty = ['Sales', 'Payment', 'Purchase Return'].contains(v['type']);
+      final pId = toIntOrNull(v['party_ledger_id']);
+      final cId = toIntOrNull(v['voucher_ledger_id']);
+      double signed = 0;
+      if (pId == ledgerId) signed += isDebitParty ? -amt : amt;
+      if (cId == ledgerId) signed += isDebitParty ? amt : -amt;
       running += signed;
       built.add({
         'voucher_type': v['type'],
@@ -324,10 +360,10 @@ class _LedgerStatementScreenState extends State<LedgerStatementScreen> {
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (_, i) {
                 final r = rows[i];
-                final amt = (r['amount_currency1'] ?? 0) as num;
+                final amt = toDouble(r['amount_currency1']);
                 return ListTile(
                   title: Text('${r['voucher_type']} #${r['voucher_number']}'),
-                  subtitle: Text('${app.formatDate(r['voucher_date'])} | Bal: ${app.formatAmount((r['running_balance1'] ?? 0) as num, withDrCr: true)}'),
+                  subtitle: Text('${app.formatDate(r['voucher_date'])} | Bal: ${app.formatAmount(r['running_balance1'], withDrCr: true)}'),
                   trailing: Text(
                     app.formatAmount(amt, withDrCr: true),
                     style: TextStyle(fontWeight: FontWeight.bold, color: amt < 0 ? AppTheme.debitRed : AppTheme.creditGreen),
@@ -367,9 +403,9 @@ class _StockRegisterScreenState extends State<StockRegisterScreen> {
     final list = all.where((i) => i['is_group'] != true).toList();
     double g = 0, n = 0, v = 0;
     for (final it in list) {
-      final gq = ((it['gross_quantity'] ?? 0) as num).toDouble();
-      final nq = ((it['nett_quantity'] ?? 0) as num).toDouble();
-      final pr = ((it['price_currency1'] ?? 0) as num).toDouble();
+      final gq = toDouble(it['gross_quantity']);
+      final nq = toDouble(it['nett_quantity']);
+      final pr = toDouble(it['price_currency1']);
       g += gq;
       n += nq;
       v += nq * pr;
@@ -409,7 +445,7 @@ class _StockRegisterScreenState extends State<StockRegisterScreen> {
                 return ListTile(
                   title: Text(it['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text('Gross: ${it['gross_quantity']} | Nett: ${it['nett_quantity']} ${it['unit_display_name'] ?? ''}'),
-                  trailing: Text(app.formatAmount(((it['nett_quantity'] ?? 0) as num) * ((it['price_currency1'] ?? 0) as num))),
+                  trailing: Text(app.formatAmount(toDouble(it['nett_quantity']) * toDouble(it['price_currency1']))),
                 );
               },
             ),
@@ -483,14 +519,20 @@ class _GstReportScreenState extends State<GstReportScreen> with SingleTickerProv
     _loadLocal();
   }
 
+  @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
     final all = await app.local.getEntities(app.api.companyId!, 'voucher');
     if (mounted) {
       setState(() {
-        cgst = all.where((v) => ((v['cgst_amount'] ?? 0) as num) > 0).toList();
-        sgst = all.where((v) => ((v['sgst_amount'] ?? 0) as num) > 0).toList();
-        igst = all.where((v) => ((v['igst_amount'] ?? 0) as num) > 0).toList();
+        cgst = all.where((v) => toDouble(v['cgst_amount']) > 0).toList();
+        sgst = all.where((v) => toDouble(v['sgst_amount']) > 0).toList();
+        igst = all.where((v) => toDouble(v['igst_amount']) > 0).toList();
       });
     }
   }
@@ -505,8 +547,8 @@ class _GstReportScreenState extends State<GstReportScreen> with SingleTickerProv
         final r = Map<String, dynamic>.from(rows[i]);
         return ListTile(
           title: Text('${r['party_ledger']?['name'] ?? '-'} (${r['party_ledger']?['gstin_no'] ?? ''})'),
-          subtitle: Text('${r['type']} #${r['voucher_number']} | Taxable: ${app.formatAmount((r['taxable_amount'] ?? 0) as num)}'),
-          trailing: Text(app.formatAmount((r[taxKey] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('${r['type']} #${r['voucher_number']} | Taxable: ${app.formatAmount(r['taxable_amount'])}'),
+          trailing: Text(app.formatAmount(r[taxKey]), style: const TextStyle(fontWeight: FontWeight.bold)),
         );
       },
     );

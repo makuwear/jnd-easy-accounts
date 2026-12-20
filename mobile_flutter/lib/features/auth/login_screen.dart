@@ -21,6 +21,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final passCtrl = TextEditingController();
 
   Future<void> _submit() async {
+    if (emailCtrl.text.trim().isEmpty || passCtrl.text.isEmpty || (isRegister && nameCtrl.text.trim().isEmpty)) {
+      setState(() => error = 'Please fill in all required fields.');
+      return;
+    }
     setState(() {
       loading = true;
       error = null;

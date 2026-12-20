@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 import '../reports/reports_screens.dart';
 import '../stock/stock_screens.dart';
 import '../vouchers/vouchers_screens.dart';
@@ -223,7 +224,7 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (_, i) {
                 final l = Map<String, dynamic>.from(ledgers[i]);
-                final bal = (l['current_balance_currency1'] ?? 0) as num;
+                final bal = toDouble(l['current_balance_currency1']);
                 return ListTile(
                   title: Text((l['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text('${l['city'] ?? ''} ${l['primary_mobile_no'] ?? ''}'.trim()),
@@ -296,10 +297,10 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
       gstinCtrl.text = (l['gstin_no'] ?? '').toString();
       creditPeriodCtrl.text = (l['credit_period'] ?? '').toString();
       creditLimit1Ctrl.text = (l['credit_limit_level1'] ?? 0).toString();
-      final ob = (l['opening_balance_currency1'] ?? 0) as num;
+      final ob = toDouble(l['opening_balance_currency1']);
       openBal1Ctrl.text = ob.abs().toString();
       accountType = ob < 0 ? 'Debit' : ((l['account_type'] ?? 'Credit').toString().isEmpty ? 'Credit' : l['account_type'].toString());
-      underId = l['under_id'];
+      underId = toIntOrNull(l['under_id']);
     } else {
       underId = widget.initialGroupId;
     }
@@ -319,7 +320,12 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
   }
 
   Future<void> _save() async {
-    if (nameCtrl.text.trim().isEmpty) return;
+    if (nameCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.isGroup ? 'Please enter Group Name.' : 'Please enter Account Name.')),
+      );
+      return;
+    }
     setState(() => saving = true);
     final app = context.read<AppState>();
     final openRaw = double.tryParse(openBal1Ctrl.text) ?? 0;

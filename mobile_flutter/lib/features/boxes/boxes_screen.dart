@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 
 class BoxesScreen extends StatefulWidget {
   const BoxesScreen({super.key});
@@ -52,6 +53,10 @@ class _BoxesScreenState extends State<BoxesScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
+              if (nameCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter Box Name.')));
+                return;
+              }
               final body = {
                 'box_name': nameCtrl.text.trim(),
                 'gross_wt': double.tryParse(wtCtrl.text) ?? 0,
@@ -59,7 +64,7 @@ class _BoxesScreenState extends State<BoxesScreen> {
               };
               await context.read<AppState>().saveEntityLocalFirst(
                 entity: 'box',
-                existingId: b?['id'],
+                existingId: toIntOrNull(b?['id']),
                 record: Map<String, dynamic>.from(body),
                 pushPayload: body,
               );
@@ -75,7 +80,7 @@ class _BoxesScreenState extends State<BoxesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final totalWt = boxes.fold<double>(0, (s, e) => s + ((e['gross_wt'] ?? 0) as num).toDouble());
+    final totalWt = boxes.fold<double>(0, (s, e) => s + toDouble(e['gross_wt']));
     return Scaffold(
       appBar: const LegacyAppBar(title: 'Box Details'),
       body: Column(
@@ -98,7 +103,7 @@ class _BoxesScreenState extends State<BoxesScreen> {
                   trailing: Text('${b['gross_wt']} gm', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
                   onTap: () => _openDialog(b),
                   onLongPress: () async {
-                    await context.read<AppState>().deleteEntityLocalFirst(entity: 'box', id: b['id']);
+                    await context.read<AppState>().deleteEntityLocalFirst(entity: 'box', id: toInt(b['id']));
                     _loadLocal();
                   },
                 );

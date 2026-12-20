@@ -22,6 +22,14 @@ class Ledger extends Model
             'is_ledger' => 'boolean',
             'is_system' => 'boolean',
             'is_deleted' => 'boolean',
+            'credit_limit_level1' => 'float',
+            'credit_limit_level2' => 'float',
+            'opening_balance_currency1' => 'float',
+            'opening_balance_currency2' => 'float',
+            'opening_balance_currency3' => 'float',
+            'current_balance_currency1' => 'float',
+            'current_balance_currency2' => 'float',
+            'current_balance_currency3' => 'float',
         ];
     }
 

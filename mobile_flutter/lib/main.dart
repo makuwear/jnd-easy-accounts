@@ -18,8 +18,30 @@ void main() async {
   );
 }
 
-class EazyAccountsApp extends StatelessWidget {
+class EazyAccountsApp extends StatefulWidget {
   const EazyAccountsApp({super.key});
+
+  @override
+  State<EazyAccountsApp> createState() => _EazyAccountsAppState();
+}
+
+class _EazyAccountsAppState extends State<EazyAccountsApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    context.read<AppState>().onAppLifecycleChanged(state);
+  }
 
   @override
   Widget build(BuildContext context) {

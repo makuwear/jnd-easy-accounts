@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import '../utils/safe_cast.dart';
 
 class LocalDb {
   static final LocalDb instance = LocalDb._();
@@ -189,14 +190,152 @@ class LocalDb {
     await d.delete('sync_queue', where: 'queue_id IN ($placeholders)', whereArgs: queueIds);
   }
 
+  Future<void> clearQueuedForCompany(int companyId) async {
+    final d = await db;
+    await d.delete('sync_queue', where: 'company_id = ?', whereArgs: [companyId]);
+  }
+
+  Future<void> upsertConfigurations(int companyId, Map<String, String> settings) async {
+    final existing = await getEntities(companyId, 'configuration');
+    final byName = <String, Map<String, dynamic>>{};
+    for (final c in existing) {
+      final k = (c['name'] ?? '').toString();
+      if (k.isNotEmpty) byName[k] = Map<String, dynamic>.from(c);
+    }
+    for (final entry in settings.entries) {
+      final row = byName[entry.key] ?? {'id': entry.key.hashCode, 'name': entry.key, 'category': 'Feature'};
+      row['value'] = entry.value;
+      byName[entry.key] = row;
+    }
+    await replaceEntities(companyId, 'configuration', byName.values.toList());
+  }
+
+  Future<void> recalculateLocalBalancesAndStock(int companyId) async {
+    final ledgers = await getEntities(companyId, 'ledger');
+    final items = await getEntities(companyId, 'item');
+    final vouchers = await getEntities(companyId, 'voucher');
+
+    final ledgerDelta = <int, double>{};
+    final itemGrossDelta = <int, double>{};
+    final itemNettDelta = <int, double>{};
+
+    for (final v in vouchers) {
+      final type = (v['type'] ?? '').toString();
+      final amt = toDouble(v['amount_currency1']);
+      final isDebitParty = type == 'Sales' || type == 'Payment' || type == 'Purchase Return';
+      final partySign = isDebitParty ? -1.0 : 1.0;
+
+      final pId = toIntOrNull(v['party_ledger_id']);
+      if (pId != null) {
+        ledgerDelta[pId] = (ledgerDelta[pId] ?? 0.0) + partySign * amt;
+      }
+      final cId = toIntOrNull(v['voucher_ledger_id']);
+      if (cId != null) {
+        ledgerDelta[cId] = (ledgerDelta[cId] ?? 0.0) - partySign * amt;
+      }
+
+      final vItems = (v['items'] as List?) ?? [];
+      for (final rawLine in vItems) {
+        if (rawLine is! Map) continue;
+        final iid = toIntOrNull(rawLine['item_id']);
+        if (iid == null) continue;
+        final qty = toDouble(rawLine['quantity']).abs();
+        final lessQty = toDouble(rawLine['less_quantity']).abs();
+        final deltaG = partySign * qty;
+        final deltaN = partySign * (qty + lessQty);
+        itemGrossDelta[iid] = (itemGrossDelta[iid] ?? 0.0) + deltaG;
+        itemNettDelta[iid] = (itemNettDelta[iid] ?? 0.0) + deltaN;
+      }
+    }
+
+    for (final l in ledgers) {
+      final lid = toIntOrNull(l['id']);
+      if (lid == null) continue;
+      final open = toDouble(l['opening_balance_currency1']);
+      l['current_balance_currency1'] = open + (ledgerDelta[lid] ?? 0.0);
+      await upsertEntity(companyId, 'ledger', lid, l);
+    }
+
+    for (final it in items) {
+      final iid = toIntOrNull(it['id']);
+      if (iid == null || toBool(it['is_group'])) continue;
+      final openG = toDouble(it['gross_opening_stock']);
+      final openN = toDouble(it['nett_opening_stock']);
+      it['gross_quantity'] = openG + (itemGrossDelta[iid] ?? 0.0);
+      it['nett_quantity'] = openN + (itemNettDelta[iid] ?? 0.0);
+      await upsertEntity(companyId, 'item', iid, it);
+    }
+  }
+
   Future<void> replaceIdReferences(int companyId, String entityType, int oldId, int newId) async {
     final d = await db;
     final rows = await getEntities(companyId, entityType);
     for (final r in rows) {
-      if (r['id'] == oldId) {
+      if (toIntOrNull(r['id']) == oldId) {
         r['id'] = newId;
         await d.delete('entities', where: 'company_id = ? AND entity_type = ? AND id = ?', whereArgs: [companyId, entityType, oldId]);
         await upsertEntity(companyId, entityType, newId, r);
+      }
+    }
+
+    // Also rewrite any pending sync_queue rows still referencing oldId
+    final pending = await getQueuedOps(companyId);
+    for (final q in pending) {
+      var changed = false;
+      int? newRemote = q['remote_id'] as int?;
+      if (q['entity'] == entityType && (q['local_id'] == oldId || q['remote_id'] == oldId)) {
+        newRemote = newId;
+        changed = true;
+      }
+      final payload = Map<String, dynamic>.from(jsonDecode(q['payload_json'].toString()));
+      if (entityType == 'ledger') {
+        for (final key in ['under_id', 'party_ledger_id', 'voucher_ledger_id', 'ledger_id']) {
+          if (toIntOrNull(payload[key]) == oldId) {
+            payload[key] = newId;
+            changed = true;
+          }
+        }
+      } else if (entityType == 'item') {
+        for (final key in ['under_id', 'item_id']) {
+          if (toIntOrNull(payload[key]) == oldId) {
+            payload[key] = newId;
+            changed = true;
+          }
+        }
+        if (payload['items'] is List) {
+          for (final row in (payload['items'] as List)) {
+            if (row is Map && toIntOrNull(row['item_id']) == oldId) {
+              row['item_id'] = newId;
+              changed = true;
+            }
+          }
+        }
+      } else if (entityType == 'box' && payload['box_ids'] is List) {
+        final list = List<dynamic>.from(payload['box_ids']);
+        for (int i = 0; i < list.length; i++) {
+          if (toIntOrNull(list[i]) == oldId) {
+            list[i] = newId;
+            changed = true;
+          }
+        }
+        payload['box_ids'] = list;
+      } else if (entityType == 'barcoded_item' && payload['barcoded_item_ids'] is List) {
+        final list = List<dynamic>.from(payload['barcoded_item_ids']);
+        for (int i = 0; i < list.length; i++) {
+          if (toIntOrNull(list[i]) == oldId) {
+            list[i] = newId;
+            changed = true;
+          }
+        }
+        payload['barcoded_item_ids'] = list;
+      }
+      if (changed) {
+        await d.update(
+          'sync_queue',
+          {'remote_id': newRemote, 'payload_json': jsonEncode(payload)},
+          where: 'queue_id = ?',
+          whereArgs: [q['queue_id']],
+        );
       }
     }
   }

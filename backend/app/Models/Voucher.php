@@ -21,6 +21,13 @@ class Voucher extends Model
             'freeze_date' => 'datetime',
             'is_freeze' => 'boolean',
             'is_deleted' => 'boolean',
+            'amount_currency1' => 'float',
+            'amount_currency2' => 'float',
+            'amount_currency3' => 'float',
+            'taxable_amount' => 'float',
+            'cgst_amount' => 'float',
+            'sgst_amount' => 'float',
+            'igst_amount' => 'float',
         ];
     }
 

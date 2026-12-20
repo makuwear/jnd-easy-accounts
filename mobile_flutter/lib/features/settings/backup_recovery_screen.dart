@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 
 class BackupRecoveryScreen extends StatefulWidget {
   const BackupRecoveryScreen({super.key});
@@ -106,8 +107,18 @@ class _BackupRecoveryScreenState extends State<BackupRecoveryScreen> {
                     if (res == null || res.files.single.path == null) return;
                     setState(() => busy = true);
                     try {
-                      await app.restoreFromLocalFile(File(res.files.single.path!));
-                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Restored from local backup file!')));
+                      final synced = await app.restoreFromLocalFile(File(res.files.single.path!));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(synced
+                                ? 'Restored from local file and synced to Cloud!'
+                                : 'Restored locally (Cloud offline — check connection).'),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Restore failed: $e')));
                     } finally {
                       if (mounted) setState(() => busy = false);
                     }
@@ -140,7 +151,25 @@ class _BackupRecoveryScreenState extends State<BackupRecoveryScreen> {
               dense: true,
               leading: const Icon(Icons.backup, color: AppTheme.primaryDark),
               title: Text('Snapshot #${b['id']} (${b['storage_type']})'),
-              subtitle: Text('${b['created_at']} • ${((b['size_bytes'] ?? 0) / 1024).toStringAsFixed(1)} KB'),
+              subtitle: Text('${b['created_at']} • ${(toDouble(b['size_bytes']) / 1024).toStringAsFixed(1)} KB'),
+              trailing: TextButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setState(() => busy = true);
+                        try {
+                          await app.restoreFromCloud(backupId: toIntOrNull(b['id']));
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Restored Snapshot #${b['id']}!')));
+                          }
+                        } catch (e) {
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Restore failed: $e')));
+                        } finally {
+                          if (mounted) setState(() => busy = false);
+                        }
+                      },
+                child: const Text('RESTORE'),
+              ),
             ),
         ],
       ),

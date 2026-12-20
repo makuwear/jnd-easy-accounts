@@ -14,7 +14,12 @@ class VoucherEntry extends Model
 
     protected function casts(): array
     {
-        return ['is_deleted' => 'boolean'];
+        return [
+            'is_deleted' => 'boolean',
+            'amount_currency1' => 'float',
+            'amount_currency2' => 'float',
+            'amount_currency3' => 'float',
+        ];
     }
 
     public function ledger()
