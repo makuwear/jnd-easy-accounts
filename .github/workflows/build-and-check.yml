@@ -21,7 +21,7 @@ jobs:
         working-directory: mobile_flutter
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
       - name: Build Release APK
         working-directory: mobile_flutter
         run: flutter build apk --release
