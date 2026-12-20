@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/safe_cast.dart';
 import '../reports/reports_screens.dart';
 import '../stock/stock_screens.dart';
+import '../tally/tally_screen.dart';
 import '../vouchers/vouchers_screens.dart';
 
 class AccountGroupsScreen extends StatefulWidget {
@@ -170,6 +171,14 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => PartyPriceListScreen(ledger: ledger)));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.compare_arrows, color: AppTheme.primaryDark),
+              title: const Text('Tally Ledger (Upload PDF / Img)'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => TallyScreen(initialLedger: ledger)));
               },
             ),
             ListTile(

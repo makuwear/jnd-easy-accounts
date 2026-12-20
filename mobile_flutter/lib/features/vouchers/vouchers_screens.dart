@@ -249,7 +249,18 @@ class AddEditVoucherScreen extends StatefulWidget {
   final String initialType;
   final Map<String, dynamic>? initialParty;
   final Map<String, dynamic>? existing;
-  const AddEditVoucherScreen({super.key, required this.initialType, this.initialParty, this.existing});
+  final double? initialAmount;
+  final DateTime? initialDate;
+  final String? initialNarration;
+  const AddEditVoucherScreen({
+    super.key,
+    required this.initialType,
+    this.initialParty,
+    this.existing,
+    this.initialAmount,
+    this.initialDate,
+    this.initialNarration,
+  });
 
   @override
   State<AddEditVoucherScreen> createState() => _AddEditVoucherScreenState();
@@ -306,8 +317,19 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
       if (selectedBoxIds.isEmpty && ex['box_ids'] is List) {
         selectedBoxIds = (ex['box_ids'] as List).map((b) => toIntOrNull(b)).whereType<int>().toList();
       }
-    } else if (widget.initialParty != null) {
-      partyLedgerId = toIntOrNull(widget.initialParty!['id']);
+    } else {
+      if (widget.initialParty != null) {
+        partyLedgerId = toIntOrNull(widget.initialParty!['id']);
+      }
+      if (widget.initialAmount != null) {
+        amountCtrl.text = widget.initialAmount!.toStringAsFixed(2);
+      }
+      if (widget.initialDate != null) {
+        voucherDate = widget.initialDate!;
+      }
+      if (widget.initialNarration != null) {
+        narrationCtrl.text = widget.initialNarration!;
+      }
     }
     _bootstrapLocal();
   }

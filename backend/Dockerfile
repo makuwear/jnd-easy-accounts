@@ -13,6 +13,9 @@ RUN apk add --no-cache \
     libxml2-dev \
     icu-dev \
     oniguruma-dev \
+    poppler-utils \
+    tesseract-ocr \
+    tesseract-ocr-data-eng \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j$(nproc) \
         pdo \

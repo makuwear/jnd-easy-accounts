@@ -103,6 +103,25 @@ class ApiClient {
     });
   }
 
+  Future<Map<String, dynamic>> uploadMultipart(
+    String path,
+    Map<String, String> fields, {
+    File? file,
+    String fileField = 'file',
+  }) async {
+    return _guard(() async {
+      final req = http.MultipartRequest('POST', _uri(path));
+      req.headers.addAll(_headers(jsonBody: false));
+      req.fields.addAll(fields);
+      if (file != null) {
+        req.files.add(await http.MultipartFile.fromPath(fileField, file.path));
+      }
+      final streamed = await req.send().timeout(const Duration(seconds: 65));
+      final res = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 65));
+      return _decode(res);
+    });
+  }
+
   Future<List<int>> downloadBytes(String path, {Map<String, dynamic>? query}) async {
     return _guard(() async {
       final res = await http.get(_uri(path, query), headers: _headers(jsonBody: false)).timeout(transferTimeout);

@@ -7,6 +7,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/safe_cast.dart';
 import '../barcode/barcoded_items_screen.dart';
+import '../tally/tally_screen.dart';
 
 class ReportsMenuScreen extends StatelessWidget {
   const ReportsMenuScreen({super.key});
@@ -26,6 +27,7 @@ class ReportsMenuScreen extends StatelessWidget {
       _ReportItem('Bhav Book', 'assets/icons/bhavbook.png', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BhavBookScreen()))),
       _ReportItem('GST Report (CGST/SGST/IGST)', 'assets/icons/cashbook1.png', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GstReportScreen()))),
       _ReportItem('Barcoded Items Report', 'assets/icons/cashbook1.png', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BarcodedItemsBookScreen()))),
+      _ReportItem('AI Tally (PDF / Image)', 'assets/icons/cashbook1.png', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TallyScreen()))),
     ];
 
     return Scaffold(

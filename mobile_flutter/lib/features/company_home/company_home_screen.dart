@@ -10,6 +10,7 @@ import '../reports/reports_screens.dart';
 import '../settings/backup_recovery_screen.dart';
 import '../settings/settings_screens.dart';
 import '../stock/stock_screens.dart';
+import '../tally/tally_screen.dart';
 import '../vouchers/vouchers_screens.dart';
 
 class CompanyHomeScreen extends StatefulWidget {
@@ -134,6 +135,13 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         iconAsset: 'assets/icons/new_report_icon1.png',
         fallbackIcon: Icons.bar_chart,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsMenuScreen())),
+      ),
+      _DashTile(
+        title: 'TALLY',
+        count: null,
+        iconAsset: 'assets/icons/cashbook1.png',
+        fallbackIcon: Icons.compare_arrows,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TallyScreen())),
       ),
       _DashTile(
         title: 'CONFIGURATION',

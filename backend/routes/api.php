@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PaymentGatewayController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SyncController;
+use App\Http\Controllers\Api\TallyController;
 use App\Http\Controllers\Api\VoucherController;
 use Illuminate\Support\Facades\Route;
 
@@ -118,6 +119,13 @@ Route::prefix('v1')->group(function () {
             Route::post('/orders', [OrderController::class, 'store']);
             Route::put('/orders/{id}', [OrderController::class, 'update']);
             Route::delete('/orders/{id}', [OrderController::class, 'destroy']);
+
+            // AI Ledger Tally (PDF / Image OCR & Reconciliation)
+            Route::get('/tally', [TallyController::class, 'index']);
+            Route::post('/tally/analyze', [TallyController::class, 'analyze']);
+            Route::get('/tally/{id}', [TallyController::class, 'show']);
+            Route::put('/tally/{id}/retally', [TallyController::class, 'retally']);
+            Route::delete('/tally/{id}', [TallyController::class, 'destroy']);
 
             // Reports
             Route::get('/reports/day-summary', [ReportController::class, 'daySummary']);
