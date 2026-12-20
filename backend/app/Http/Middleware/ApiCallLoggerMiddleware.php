@@ -20,6 +20,13 @@ class ApiCallLoggerMiddleware
         $start = microtime(true);
         $requestId = (string) Str::uuid();
         $request->attributes->set('request_id', $requestId);
+        $sqlTrace = [];
+        \Illuminate\Support\Facades\DB::listen(function ($query) use (&$sqlTrace) {
+            if (count($sqlTrace) >= 20) {
+                array_shift($sqlTrace);
+            }
+            $sqlTrace[] = $query->sql;
+        });
 
         $response = $next($request);
 
@@ -61,9 +68,10 @@ class ApiCallLoggerMiddleware
                 if ($statusCode >= 400) {
                     $exDetail = $request->attributes->get('exception_detail');
                     $content = $response->getContent();
+                    $sqlSummary = ! empty($sqlTrace) ? ' | SQL_DONE: '.implode(' ; ', array_slice($sqlTrace, -8)) : '';
                     $errorMsg = $exDetail
-                        ? mb_substr((string) $exDetail, 0, 1000)
-                        : (is_string($content) ? mb_substr($content, 0, 1000) : null);
+                        ? mb_substr((string) $exDetail.$sqlSummary, 0, 2000)
+                        : (is_string($content) ? mb_substr($content.$sqlSummary, 0, 2000) : null);
                 } else {
                     $summary = 'HTTP '.$statusCode;
                 }

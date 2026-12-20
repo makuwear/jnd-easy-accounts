@@ -25,9 +25,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->reportable(function (\Throwable $e) {
             if (request()) {
+                $trace = collect($e->getTrace())->take(6)->map(fn ($t) => ($t['file'] ?? '?').':'.($t['line'] ?? '?').' '.($t['function'] ?? ''))->implode(' <- ');
+                $prev = $e->getPrevious() ? ' | PREV: '.$e->getPrevious()->getMessage() : '';
                 request()->attributes->set(
                     'exception_detail',
-                    get_class($e).': '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine()
+                    get_class($e).': '.$e->getMessage().$prev.' @ '.basename($e->getFile()).':'.$e->getLine().' || '.$trace
                 );
             }
         });
