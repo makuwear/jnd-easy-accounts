@@ -60,25 +60,29 @@ class GoogleDriveStorageService
             return null;
         }
 
-        $parent = $parentId ?: $this->rootFolderId;
-        $q = sprintf(
-            "name = '%s' and mimeType = 'application/vnd.google-apps.folder' and '%s' in parents and trashed = false",
-            addslashes($folderName),
-            addslashes($parent)
-        );
-        $list = $drive->files->listFiles(['q' => $q, 'fields' => 'files(id,name)']);
-        if (count($list->getFiles()) > 0) {
-            return $list->getFiles()[0]->getId();
+        $currentParent = $parentId ?: $this->rootFolderId;
+        foreach (array_filter(explode('/', $folderName)) as $segment) {
+            $q = sprintf(
+                "name = '%s' and mimeType = 'application/vnd.google-apps.folder' and '%s' in parents and trashed = false",
+                addslashes($segment),
+                addslashes($currentParent)
+            );
+            $list = $drive->files->listFiles(['q' => $q, 'fields' => 'files(id,name)']);
+            if (count($list->getFiles()) > 0) {
+                $currentParent = $list->getFiles()[0]->getId();
+                continue;
+            }
+
+            $folderMeta = new DriveFile([
+                'name' => $segment,
+                'mimeType' => 'application/vnd.google-apps.folder',
+                'parents' => [$currentParent],
+            ]);
+            $created = $drive->files->create($folderMeta, ['fields' => 'id']);
+            $currentParent = $created->getId();
         }
 
-        $folderMeta = new DriveFile([
-            'name' => $folderName,
-            'mimeType' => 'application/vnd.google-apps.folder',
-            'parents' => [$parent],
-        ]);
-        $created = $drive->files->create($folderMeta, ['fields' => 'id']);
-
-        return $created->getId();
+        return $currentParent;
     }
 
     public function uploadContent(string $fileName, string $content, string $mimeType, string $subfolder = 'attachments'): array
@@ -113,6 +117,65 @@ class GoogleDriveStorageService
             'storage' => 'google_drive',
             'drive_file_id' => $uploaded->getId(),
             'web_view_link' => $uploaded->getWebViewLink(),
+            'local_path' => null,
+        ];
+    }
+
+    public function upsertContent(string $fileName, string $content, string $mimeType, string $subfolder = 'exports'): array
+    {
+        $drive = $this->getClient();
+        if (! $drive) {
+            $path = "drive_fallback/{$subfolder}/{$fileName}";
+            Storage::disk('local')->put($path, $content);
+
+            return [
+                'storage' => 'local_fallback',
+                'drive_file_id' => null,
+                'web_view_link' => null,
+                'local_path' => $path,
+            ];
+        }
+
+        $targetFolderId = $this->ensureSubfolder($subfolder) ?: $this->rootFolderId;
+        $q = sprintf(
+            "name = '%s' and '%s' in parents and trashed = false",
+            addslashes($fileName),
+            addslashes($targetFolderId)
+        );
+        $existing = $drive->files->listFiles(['q' => $q, 'fields' => 'files(id,webViewLink)']);
+
+        if (count($existing->getFiles()) > 0) {
+            $fileId = $existing->getFiles()[0]->getId();
+            $updated = $drive->files->update($fileId, new DriveFile(['name' => $fileName]), [
+                'data' => $content,
+                'mimeType' => $mimeType,
+                'uploadType' => 'multipart',
+                'fields' => 'id,name,webViewLink',
+            ]);
+
+            return [
+                'storage' => 'google_drive',
+                'drive_file_id' => $updated->getId(),
+                'web_view_link' => $updated->getWebViewLink(),
+                'local_path' => null,
+            ];
+        }
+
+        $fileMeta = new DriveFile([
+            'name' => $fileName,
+            'parents' => [$targetFolderId],
+        ]);
+        $created = $drive->files->create($fileMeta, [
+            'data' => $content,
+            'mimeType' => $mimeType,
+            'uploadType' => 'multipart',
+            'fields' => 'id,name,webViewLink',
+        ]);
+
+        return [
+            'storage' => 'google_drive',
+            'drive_file_id' => $created->getId(),
+            'web_view_link' => $created->getWebViewLink(),
             'local_path' => null,
         ];
     }

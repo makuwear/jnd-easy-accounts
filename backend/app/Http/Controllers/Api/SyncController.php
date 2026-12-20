@@ -765,8 +765,19 @@ class SyncController extends Controller
     {
         $snapshot = $this->buildSnapshotArray($company, true);
         $json = json_encode($snapshot);
+        $folder = "company_{$company->id}_".preg_replace('/[^A-Za-z0-9_-]+/', '_', $company->name);
         $fileName = sprintf('company_%d_backup_%s.json', $company->id, now()->format('Ymd_His'));
-        $driveRes = $drive->uploadContent($fileName, $json, 'application/json', "company_{$company->id}/backups");
+
+        $driveRes = [
+            'storage' => 'database',
+            'drive_file_id' => null,
+            'web_view_link' => null,
+        ];
+        try {
+            $driveRes = $drive->uploadContent($fileName, $json, 'application/json', "{$folder}/backups");
+        } catch (\Throwable) {
+            // Keep sync non-blocking if Drive quota/token fails
+        }
 
         $backup = CompanyBackup::create([
             'company_id' => $company->id,
@@ -778,10 +789,47 @@ class SyncController extends Controller
             'size_bytes' => strlen($json),
         ]);
 
+        // Also mirror readable CSV & latest JSON directly into company folder on Google Drive
+        if ($drive->isConfigured()) {
+            try {
+                $drive->upsertContent('latest_full_backup.json', $json, 'application/json', $folder);
+                $drive->upsertContent('company_info.json', json_encode($snapshot['company'], JSON_PRETTY_PRINT), 'application/json', $folder);
+                $drive->upsertContent('ledgers.csv', $this->toCsv(
+                    ['ID', 'Name', 'IsGroup', 'AccountType', 'OpeningBalance', 'CurrentBalance', 'City', 'Mobile', 'GSTIN'],
+                    collect($snapshot['ledgers'])->map(fn ($l) => [
+                        $l['id'] ?? '', $l['name'] ?? '', ! empty($l['is_group']) ? 'Yes' : 'No',
+                        $l['account_type'] ?? '', $l['opening_balance_currency1'] ?? 0, $l['current_balance_currency1'] ?? 0,
+                        $l['city'] ?? '', $l['primary_mobile_no'] ?? '', $l['gstin_no'] ?? '',
+                    ])->all()
+                ), 'text/csv', $folder);
+                $drive->upsertContent('stock_items.csv', $this->toCsv(
+                    ['ID', 'Name', 'IsGroup', 'Rate', 'Unit', 'HSN', 'Tax%', 'GrossQty', 'NettQty'],
+                    collect($snapshot['items'])->map(fn ($i) => [
+                        $i['id'] ?? '', $i['name'] ?? '', ! empty($i['is_group']) ? 'Yes' : 'No',
+                        $i['price_currency1'] ?? 0, $i['unit_display_name'] ?? '', $i['hsn_sac_code'] ?? '',
+                        $i['tax_rate'] ?? 0, $i['gross_quantity'] ?? 0, $i['nett_quantity'] ?? 0,
+                    ])->all()
+                ), 'text/csv', $folder);
+                $drive->upsertContent('vouchers.csv', $this->toCsv(
+                    ['ID', 'Date', 'Type', 'VoucherNo', 'PartyLedgerID', 'Amount', 'Narration', 'Frozen'],
+                    collect($snapshot['vouchers'])->map(fn ($v) => [
+                        $v['id'] ?? '', $v['voucher_date'] ?? '', $v['type'] ?? '',
+                        $v['voucher_number'] ?? '', $v['party_ledger_id'] ?? '', $v['amount_currency1'] ?? 0,
+                        $v['narration'] ?? '', ! empty($v['is_freeze']) ? 'Yes' : 'No',
+                    ])->all()
+                ), 'text/csv', $folder);
+            } catch (\Throwable) {
+                // Keep sync resilient even if Drive mirror fails temporarily
+            }
+        }
+
         // Keep last 15 snapshots per company so Neon free DB storage stays lean
-        $oldIds = CompanyBackup::where('company_id', $company->id)->orderByDesc('id')->skip(15)->take(50)->pluck('id');
-        if ($oldIds->isNotEmpty()) {
-            CompanyBackup::whereIn('id', $oldIds)->delete();
+        $oldRows = CompanyBackup::where('company_id', $company->id)->orderByDesc('id')->skip(15)->take(50)->get();
+        if ($oldRows->isNotEmpty()) {
+            foreach ($oldRows as $old) {
+                $drive->deleteFile($old->drive_file_id, null);
+            }
+            CompanyBackup::whereIn('id', $oldRows->pluck('id'))->delete();
         }
 
         return [
@@ -791,6 +839,20 @@ class SyncController extends Controller
             'size_bytes' => strlen($json),
             'created_at' => $backup->created_at,
         ];
+    }
+
+    private function toCsv(array $headers, array $rows): string
+    {
+        $fp = fopen('php://temp', 'r+');
+        fputcsv($fp, $headers);
+        foreach ($rows as $row) {
+            fputcsv($fp, $row);
+        }
+        rewind($fp);
+        $csv = stream_get_contents($fp) ?: '';
+        fclose($fp);
+
+        return $csv;
     }
 
     private function buildSnapshotArray(Company $company, bool $includeBhav = false): array
