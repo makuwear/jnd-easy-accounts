@@ -75,10 +75,10 @@ class LedgerTallyService
                 if ($im) {
                     $w = imagesx($im);
                     $h = imagesy($im);
-                    // Upscale small screenshots for crisp OCR; cap huge camera photos at 2200px
+                    // Upscale only tiny images (<600px) and cap huge camera photos at 2200px
                     $scale = 1.0;
-                    if ($w > 0 && $w < 1100) {
-                        $scale = min(2.0, 1400 / $w);
+                    if ($w > 0 && $w < 600) {
+                        $scale = min(2.0, 1200 / $w);
                     } elseif ($w > 2200) {
                         $scale = 2200 / $w;
                     }
