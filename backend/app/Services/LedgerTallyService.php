@@ -91,7 +91,6 @@ class LedgerTallyService
                         $im = $resized;
                     }
                     imagefilter($im, IMG_FILTER_GRAYSCALE);
-                    imagefilter($im, IMG_FILTER_CONTRAST, -15);
                     if (imagepng($im, $tmpPng)) {
                         $targetPath = $tmpPng;
                     }
@@ -173,14 +172,17 @@ class LedgerTallyService
                 $voucherNo = strtoupper($m[1]);
             }
 
+            // Normalize common OCR digit misreads next to unit suffixes (e.g. 12.50egm -> 12.500gm)
+            $restNorm = preg_replace('/(\d[\d,]*\.\d*)[eEoO](\s*(?:gm|gms|g\b|kg\b))/i', '${1}0${2}', $rest) ?? $rest;
+
             // Extract explicit Weight (e.g., "12.500 gm", "12.5g", "wt: 12.500", "12.500 kg")
             $weight = 0.0;
-            if (preg_match('/(?:wt[:\s]*|weight[:\s]*)(\d[\d,]*\.?\d*)\s*(?:gm|gms|g|kg|pcs)?/i', $rest, $wm)) {
+            if (preg_match('/(?:wt[:\s]*|weight[:\s]*)(\d[\d,]*\.?\d*)\s*(?:gm|gms|g|kg|pcs)?/i', $restNorm, $wm)) {
                 $weight = $this->parseNumber($wm[1]);
-                $rest = $this->removeMatchOnce($rest, $wm[0]);
-            } elseif (preg_match('/(\d[\d,]*\.?\d*)\s*(?:gm|gms|g\b|kg\b)/i', $rest, $wm)) {
+                $rest = $this->removeMatchOnce($restNorm, $wm[0]);
+            } elseif (preg_match('/(\d[\d,]*\.?\d*)\s*(?:gm|gms|g\b|kg\b)/i', $restNorm, $wm)) {
                 $weight = $this->parseNumber($wm[1]);
-                $rest = $this->removeMatchOnce($rest, $wm[0]);
+                $rest = $this->removeMatchOnce($restNorm, $wm[0]);
             }
 
             // Extract explicit Rate (e.g., "@ 7200", "rate 7200", "7200/g")
