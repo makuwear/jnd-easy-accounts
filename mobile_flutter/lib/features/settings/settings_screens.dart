@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../stock/stock_screens.dart';
+import 'backup_recovery_screen.dart';
 import 'currency_picker_screen.dart';
 import 'payment_subscription_screen.dart';
 
@@ -13,6 +14,7 @@ class ConfigurationMenuScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final items = [
+      ('Cloud Sync, Backup & Restore', Icons.backup, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRecoveryScreen()))),
       ('Features', Icons.toggle_on, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeaturesScreen()))),
       ('Currency (All Countries)', Icons.currency_exchange, () async {
         final c = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const CurrencyPickerScreen()));
@@ -23,8 +25,7 @@ class ConfigurationMenuScreen extends StatelessWidget {
             'currency_symbol': c['symbol'],
             'decimal_precision': c['decimal_precision'],
           });
-          final refreshed = await app.api.get('/company');
-          await app.selectCompany(Map<String, dynamic>.from(refreshed['company']));
+          await app.syncNow();
         }
       }),
       ('Date Format & Mode', Icons.calendar_today, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DateAndDisplayStringsScreen()))),
@@ -90,9 +91,18 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
 
   Future<void> _save() async {
     setState(() => saving = true);
+    final app = context.read<AppState>();
     final payload = {for (final e in values.entries) e.key: e.value ? 'Yes' : 'No'};
-    await context.read<AppState>().api.post('/configurations', {'settings': payload});
-    await context.read<AppState>().refreshCompanyConfig();
+    for (final e in payload.entries) {
+      app.companyConfig[e.key] = e.value;
+    }
+    await app.local.enqueueOp(
+      companyId: app.api.companyId!,
+      entity: 'configuration',
+      action: 'upsert',
+      payload: {'settings': payload},
+    );
+    app.syncNow();
     if (mounted) Navigator.pop(context);
   }
 
@@ -154,17 +164,22 @@ class _DateAndDisplayStringsScreenState extends State<DateAndDisplayStringsScree
 
   Future<void> _save() async {
     final app = context.read<AppState>();
-    await app.api.post('/configurations', {
-      'settings': {
-        'DateFormat': dateFormat,
-        'Mode': mode,
-        'Short_Debit': drCtrl.text,
-        'Short_Credit': crCtrl.text,
-        'Short_DrCr_Position': drCrPos,
-        'MultiplierInPrint': multCtrl.text,
-      }
-    });
-    await app.refreshCompanyConfig();
+    final settings = {
+      'DateFormat': dateFormat,
+      'Mode': mode,
+      'Short_Debit': drCtrl.text,
+      'Short_Credit': crCtrl.text,
+      'Short_DrCr_Position': drCrPos,
+      'MultiplierInPrint': multCtrl.text,
+    };
+    app.companyConfig.addAll(settings);
+    await app.local.enqueueOp(
+      companyId: app.api.companyId!,
+      entity: 'configuration',
+      action: 'upsert',
+      payload: {'settings': settings},
+    );
+    app.syncNow();
     if (mounted) Navigator.pop(context);
   }
 
@@ -222,23 +237,22 @@ class TodosScreen extends StatefulWidget {
 
 class _TodosScreenState extends State<TodosScreen> {
   List<dynamic> todos = [];
-  bool loading = true;
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/todos');
-    if (mounted) {
-      setState(() {
-        todos = List<dynamic>.from(res['todos'] ?? []);
-        loading = false;
-      });
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final list = await app.local.getEntities(app.api.companyId!, 'todo');
+    if (mounted) setState(() => todos = list);
   }
 
   void _addDialog() {
@@ -252,12 +266,18 @@ class _TodosScreenState extends State<TodosScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              await context.read<AppState>().api.post('/todos', {
+              final body = {
                 'todo_date': DateTime.now().toIso8601String(),
                 'details': detailsCtrl.text.trim(),
-              });
+                'is_completed': false,
+              };
+              await context.read<AppState>().saveEntityLocalFirst(
+                entity: 'todo',
+                record: Map<String, dynamic>.from(body),
+                pushPayload: body,
+              );
               if (mounted) Navigator.pop(context);
-              _load();
+              _loadLocal();
             },
             child: const Text('SAVE'),
           ),
@@ -271,24 +291,28 @@ class _TodosScreenState extends State<TodosScreen> {
     final app = context.watch<AppState>();
     return Scaffold(
       appBar: const LegacyAppBar(title: 'ToDo & Reminders'),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: todos.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, i) {
-                final t = Map<String, dynamic>.from(todos[i]);
-                return CheckboxListTile(
-                  value: t['is_completed'] == true,
-                  title: Text(t['details'].toString()),
-                  subtitle: Text(app.formatDate(t['todo_date'])),
-                  onChanged: (v) async {
-                    await app.api.put('/todos/${t['id']}', {'is_completed': v == true});
-                    _load();
-                  },
-                );
-              },
-            ),
+      body: ListView.separated(
+        itemCount: todos.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          final t = Map<String, dynamic>.from(todos[i]);
+          return CheckboxListTile(
+            value: t['is_completed'] == true,
+            title: Text(t['details'].toString()),
+            subtitle: Text(app.formatDate(t['todo_date'])),
+            onChanged: (v) async {
+              t['is_completed'] = v == true;
+              await app.saveEntityLocalFirst(
+                entity: 'todo',
+                existingId: t['id'],
+                record: t,
+                pushPayload: {'is_completed': v == true, 'details': t['details']},
+              );
+              _loadLocal();
+            },
+          );
+        },
+      ),
       floatingActionButton: FloatingActionButton(onPressed: _addDialog, child: const Icon(Icons.add)),
     );
   }
@@ -312,12 +336,16 @@ class _CompanyUsersScreenState extends State<CompanyUsersScreen> {
   }
 
   Future<void> _load() async {
-    final res = await context.read<AppState>().api.get('/company/users');
-    if (mounted) {
-      setState(() {
-        users = List<dynamic>.from(res['users'] ?? []);
-        loading = false;
-      });
+    try {
+      final res = await context.read<AppState>().api.get('/company/users');
+      if (mounted) {
+        setState(() {
+          users = List<dynamic>.from(res['users'] ?? []);
+          loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => loading = false);
     }
   }
 

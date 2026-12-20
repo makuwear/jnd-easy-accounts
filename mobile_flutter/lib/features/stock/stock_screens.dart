@@ -12,22 +12,24 @@ class StockGroupsScreen extends StatefulWidget {
 
 class _StockGroupsScreenState extends State<StockGroupsScreen> {
   List<dynamic> groups = [];
-  bool loading = true;
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    try {
-      final res = await context.read<AppState>().api.get('/items', query: {'is_group': 'true'});
-      groups = List<dynamic>.from(res['items'] ?? []);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'item');
+    final list = all.where((i) => i['is_group'] == true).toList()
+      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
+    if (mounted) setState(() => groups = list);
   }
 
   @override
@@ -44,39 +46,37 @@ class _StockGroupsScreenState extends State<StockGroupsScreen> {
           ),
         ],
       ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: groups.length + 1,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, i) {
-                if (i == 0) {
-                  return ListTile(
-                    tileColor: AppTheme.whiteSmoke,
-                    title: const Text('ALL ITEMS', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsListScreen())).then((_) => _load()),
-                  );
-                }
-                final g = Map<String, dynamic>.from(groups[i - 1]);
-                return ListTile(
-                  title: Text((g['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => ItemsListScreen(groupId: g['id'], groupName: g['name']?.toString())),
-                  ).then((_) => _load()),
-                  onLongPress: () async {
-                    await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditItemScreen(isGroup: true, item: g)));
-                    _load();
-                  },
-                );
-              },
-            ),
+      body: ListView.separated(
+        itemCount: groups.length + 1,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          if (i == 0) {
+            return ListTile(
+              tileColor: AppTheme.whiteSmoke,
+              title: const Text('ALL ITEMS', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsListScreen())).then((_) => _loadLocal()),
+            );
+          }
+          final g = Map<String, dynamic>.from(groups[i - 1]);
+          return ListTile(
+            title: Text((g['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ItemsListScreen(groupId: g['id'], groupName: g['name']?.toString())),
+            ).then((_) => _loadLocal()),
+            onLongPress: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditItemScreen(isGroup: true, item: g)));
+              _loadLocal();
+            },
+          );
+        },
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () async {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEditItemScreen(isGroup: true)));
-          _load();
+          _loadLocal();
         },
         child: const Icon(Icons.add),
       ),
@@ -94,33 +94,39 @@ class ItemsListScreen extends StatefulWidget {
 }
 
 class _ItemsListScreenState extends State<ItemsListScreen> {
-  List<dynamic> items = [];
-  bool loading = true;
+  List<dynamic> allItems = [];
   String search = '';
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    try {
-      final res = await context.read<AppState>().api.get('/items', query: {
-        'is_group': 'false',
-        if (widget.groupId != null) 'under_id': widget.groupId,
-        'search': search,
-      });
-      items = List<dynamic>.from(res['items'] ?? []);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'item');
+    final list = all.where((i) {
+      if (i['is_group'] == true) return false;
+      if (widget.groupId != null && i['under_id'] != widget.groupId) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
+    if (mounted) setState(() => allItems = list);
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final items = search.trim().isEmpty
+        ? allItems
+        : allItems.where((i) => (i['name'] ?? '').toString().toLowerCase().contains(search.trim().toLowerCase())).toList();
+
     return Scaffold(
       appBar: LegacyAppBar(
         title: (app.activeCompany?['name'] ?? '').toString(),
@@ -132,45 +138,40 @@ class _ItemsListScreenState extends State<ItemsListScreen> {
             padding: const EdgeInsets.all(8),
             child: TextField(
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search Item...'),
-              onChanged: (v) {
-                search = v;
-                _load();
-              },
+              onChanged: (v) => setState(() => search = v),
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final it = Map<String, dynamic>.from(items[i]);
-                      return ListTile(
-                        title: Text((it['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('Rate: ${app.formatAmount((it['price_currency1'] ?? 0) as num)} | HSN: ${it['hsn_sac_code'] ?? '-'} | Tax: ${it['tax_rate'] ?? 0}%'),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text('G: ${it['gross_quantity'] ?? 0} ${it['unit_display_name'] ?? ''}', style: const TextStyle(fontSize: 11)),
-                            Text('N: ${it['nett_quantity'] ?? 0} ${it['unit_display_name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
-                          ],
-                        ),
-                        onTap: () async {
-                          await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditItemScreen(isGroup: false, item: it)));
-                          _load();
-                        },
-                      );
-                    },
+            child: ListView.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final it = Map<String, dynamic>.from(items[i]);
+                return ListTile(
+                  title: Text((it['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('Rate: ${app.formatAmount((it['price_currency1'] ?? 0) as num)} | HSN: ${it['hsn_sac_code'] ?? '-'} | Tax: ${it['tax_rate'] ?? 0}%'),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('G: ${it['gross_quantity'] ?? 0} ${it['unit_display_name'] ?? ''}', style: const TextStyle(fontSize: 11)),
+                      Text('N: ${it['nett_quantity'] ?? 0} ${it['unit_display_name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+                    ],
                   ),
+                  onTap: () async {
+                    await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditItemScreen(isGroup: false, item: it)));
+                    _loadLocal();
+                  },
+                );
+              },
+            ),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () async {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditItemScreen(isGroup: false, initialGroupId: widget.groupId)));
-          _load();
+          _loadLocal();
         },
         child: const Icon(Icons.add),
       ),
@@ -224,14 +225,17 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
   }
 
   Future<void> _loadGroups() async {
-    final res = await context.read<AppState>().api.get('/items', query: {'is_group': 'true'});
-    if (mounted) setState(() => groups = List<dynamic>.from(res['items'] ?? []));
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'item');
+    if (mounted) setState(() => groups = all.where((i) => i['is_group'] == true).toList());
   }
 
   Future<void> _save() async {
     if (nameCtrl.text.trim().isEmpty) return;
     setState(() => saving = true);
-    final api = context.read<AppState>().api;
+    final app = context.read<AppState>();
+    final gross = double.tryParse(grossStockCtrl.text) ?? 0;
+    final nett = double.tryParse(nettStockCtrl.text) ?? 0;
     final body = {
       'name': nameCtrl.text.trim(),
       'is_group': widget.isGroup,
@@ -241,20 +245,21 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
       'unit_display_name': unitCtrl.text.trim(),
       'hsn_sac_code': hsnCtrl.text.trim(),
       'tax_rate': double.tryParse(taxRateCtrl.text) ?? 0,
-      'gross_opening_stock': double.tryParse(grossStockCtrl.text) ?? 0,
-      'nett_opening_stock': double.tryParse(nettStockCtrl.text) ?? 0,
+      'gross_opening_stock': gross,
+      'nett_opening_stock': nett,
       'remark': remarkCtrl.text.trim(),
     };
-    try {
-      if (widget.item == null) {
-        await api.post('/items', body);
-      } else {
-        await api.put('/items/${widget.item!['id']}', body);
-      }
-      if (mounted) Navigator.pop(context, true);
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
+    final localRec = Map<String, dynamic>.from(body)
+      ..['gross_quantity'] = widget.item?['gross_quantity'] ?? gross
+      ..['nett_quantity'] = widget.item?['nett_quantity'] ?? nett;
+
+    await app.saveEntityLocalFirst(
+      entity: 'item',
+      existingId: widget.item?['id'],
+      record: localRec,
+      pushPayload: body,
+    );
+    if (mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -324,23 +329,22 @@ class UnitsListScreen extends StatefulWidget {
 
 class _UnitsListScreenState extends State<UnitsListScreen> {
   List<dynamic> units = [];
-  bool loading = true;
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/units');
-    if (mounted) {
-      setState(() {
-        units = List<dynamic>.from(res['units'] ?? []);
-        loading = false;
-      });
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final list = await app.local.getEntities(app.api.companyId!, 'unit');
+    if (mounted) setState(() => units = list);
   }
 
   void _addDialog([Map<String, dynamic>? u]) {
@@ -366,13 +370,14 @@ class _UnitsListScreenState extends State<UnitsListScreen> {
           ElevatedButton(
             onPressed: () async {
               final body = {'name': nameCtrl.text, 'short_name': shortCtrl.text, 'unit_precision': int.tryParse(precCtrl.text) ?? 3};
-              if (u == null) {
-                await context.read<AppState>().api.post('/units', body);
-              } else {
-                await context.read<AppState>().api.put('/units/${u['id']}', body);
-              }
+              await context.read<AppState>().saveEntityLocalFirst(
+                entity: 'unit',
+                existingId: u?['id'],
+                record: Map<String, dynamic>.from(body),
+                pushPayload: body,
+              );
               if (mounted) Navigator.pop(context);
-              _load();
+              _loadLocal();
             },
             child: const Text('SAVE'),
           ),
@@ -385,27 +390,25 @@ class _UnitsListScreenState extends State<UnitsListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const LegacyAppBar(title: 'Units & Precision'),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: units.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, i) {
-                final u = Map<String, dynamic>.from(units[i]);
-                return ListTile(
-                  title: Text('${u['name']} (${u['short_name']})'),
-                  subtitle: Text('Precision: ${u['unit_precision']}'),
-                  onTap: () => _addDialog(u),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete, color: Colors.red),
-                    onPressed: () async {
-                      await context.read<AppState>().api.delete('/units/${u['id']}');
-                      _load();
-                    },
-                  ),
-                );
+      body: ListView.separated(
+        itemCount: units.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          final u = Map<String, dynamic>.from(units[i]);
+          return ListTile(
+            title: Text('${u['name']} (${u['short_name']})'),
+            subtitle: Text('Precision: ${u['unit_precision']}'),
+            onTap: () => _addDialog(u),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete, color: Colors.red),
+              onPressed: () async {
+                await context.read<AppState>().deleteEntityLocalFirst(entity: 'unit', id: u['id']);
+                _loadLocal();
               },
             ),
+          );
+        },
+      ),
       floatingActionButton: FloatingActionButton(onPressed: () => _addDialog(), child: const Icon(Icons.add)),
     );
   }
@@ -422,24 +425,22 @@ class PartyPriceListScreen extends StatefulWidget {
 class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
   List<dynamic> prices = [];
   List<dynamic> items = [];
-  bool loading = true;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final api = context.read<AppState>().api;
-    final pRes = await api.get('/price-list', query: {'ledger_id': widget.ledger['id']});
-    final iRes = await api.get('/items', query: {'is_group': 'false'});
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final cid = app.api.companyId!;
+    final pAll = await app.local.getEntities(cid, 'price_list');
+    final iAll = await app.local.getEntities(cid, 'item');
     if (mounted) {
       setState(() {
-        prices = List<dynamic>.from(pRes['price_list'] ?? []);
-        items = List<dynamic>.from(iRes['items'] ?? []);
-        loading = false;
+        prices = pAll.where((p) => p['ledger_id'] == widget.ledger['id']).toList();
+        items = iAll.where((i) => i['is_group'] != true).toList();
       });
     }
   }
@@ -477,8 +478,9 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
                 'price_currency1': double.tryParse(priceCtrl.text) ?? 0,
                 'extra_charge_rate1': double.tryParse(extraCtrl.text) ?? 0,
               });
+              await context.read<AppState>().syncNow();
               if (mounted) Navigator.pop(context);
-              _load();
+              _loadLocal();
             },
             child: const Text('SAVE'),
           ),
@@ -492,21 +494,19 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
     final app = context.watch<AppState>();
     return Scaffold(
       appBar: LegacyAppBar(title: widget.ledger['name'].toString(), subtitle: 'Party-wise Price List'),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: prices.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, i) {
-                final p = Map<String, dynamic>.from(prices[i]);
-                final item = items.firstWhere((e) => e['id'] == p['item_id'], orElse: () => {'name': 'Item #${p['item_id']}'});
-                return ListTile(
-                  title: Text(item['name'].toString()),
-                  subtitle: Text('Extra: ${p['extra_charge_rate1']}'),
-                  trailing: Text(app.formatAmount((p['price_currency1'] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
-                );
-              },
-            ),
+      body: ListView.separated(
+        itemCount: prices.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          final p = Map<String, dynamic>.from(prices[i]);
+          final item = items.firstWhere((e) => e['id'] == p['item_id'], orElse: () => {'name': 'Item #${p['item_id']}'});
+          return ListTile(
+            title: Text(item['name'].toString()),
+            subtitle: Text('Extra: ${p['extra_charge_rate1']}'),
+            trailing: Text(app.formatAmount((p['price_currency1'] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
+          );
+        },
+      ),
       floatingActionButton: FloatingActionButton(onPressed: _addPriceDialog, child: const Icon(Icons.add)),
     );
   }

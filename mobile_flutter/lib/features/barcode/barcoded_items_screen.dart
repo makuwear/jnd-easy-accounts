@@ -17,24 +17,28 @@ class BarcodedItemsBookScreen extends StatefulWidget {
 class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with SingleTickerProviderStateMixin {
   late TabController tabs;
   List<dynamic> items = [];
-  bool loading = true;
+  int _rev = -1;
 
   @override
   void initState() {
     super.initState();
     tabs = TabController(length: 3, vsync: this);
-    _load();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/barcoded-items');
-    if (mounted) {
-      setState(() {
-        items = List<dynamic>.from(res['barcoded_items'] ?? []);
-        loading = false;
-      });
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
     }
+  }
+
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final list = await app.local.getEntities(app.api.companyId!, 'barcoded_item');
+    if (mounted) setState(() => items = list);
   }
 
   Future<void> _importExcel() async {
@@ -42,13 +46,14 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
     if (res == null || res.files.single.path == null) return;
     final bytes = await File(res.files.single.path!).readAsBytes();
     final excel = xl.Excel.decodeBytes(bytes);
-    final rows = <Map<String, dynamic>>[];
+    final app = context.read<AppState>();
+    int imported = 0;
     for (final table in excel.tables.keys) {
       final sheet = excel.tables[table]!;
       for (int r = 1; r < sheet.maxRows; r++) {
         final row = sheet.row(r);
         if (row.isEmpty) continue;
-        rows.add({
+        final body = {
           'box_number': row.elementAtOrNull(0)?.value?.toString() ?? '',
           'category_name': row.elementAtOrNull(1)?.value?.toString() ?? '',
           'product_name': row.elementAtOrNull(2)?.value?.toString() ?? '',
@@ -56,15 +61,21 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
           'gross_wt': double.tryParse(row.elementAtOrNull(4)?.value?.toString() ?? '0') ?? 0,
           'stone_wt': double.tryParse(row.elementAtOrNull(5)?.value?.toString() ?? '0') ?? 0,
           'net_wt': double.tryParse(row.elementAtOrNull(6)?.value?.toString() ?? '0') ?? 0,
-        });
+          'is_sale': false,
+        };
+        if (body['product_code'].toString().isEmpty && body['product_name'].toString().isEmpty) continue;
+        await app.saveEntityLocalFirst(
+          entity: 'barcoded_item',
+          record: Map<String, dynamic>.from(body),
+          pushPayload: body,
+        );
+        imported++;
       }
       break;
     }
-    if (rows.isEmpty) return;
-    final resp = await context.read<AppState>().api.post('/barcoded-items/import-excel', {'rows': rows});
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported ${resp['imported_count']} barcoded items')));
-      _load();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $imported barcoded items')));
+      _loadLocal();
     }
   }
 
@@ -105,16 +116,25 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              await context.read<AppState>().api.post('/barcoded-items', {
+              final g = double.tryParse(grossCtrl.text) ?? 0;
+              final s = double.tryParse(stoneCtrl.text) ?? 0;
+              final body = {
                 'product_code': codeCtrl.text.trim(),
                 'product_name': nameCtrl.text.trim(),
                 'category_name': catCtrl.text.trim(),
                 'box_number': boxCtrl.text.trim(),
-                'gross_wt': double.tryParse(grossCtrl.text) ?? 0,
-                'stone_wt': double.tryParse(stoneCtrl.text) ?? 0,
-              });
+                'gross_wt': g,
+                'stone_wt': s,
+                'net_wt': (g - s).clamp(0, double.infinity),
+                'is_sale': false,
+              };
+              await context.read<AppState>().saveEntityLocalFirst(
+                entity: 'barcoded_item',
+                record: Map<String, dynamic>.from(body),
+                pushPayload: body,
+              );
               if (mounted) Navigator.pop(context);
-              _load();
+              _loadLocal();
             },
             child: const Text('SAVE'),
           ),
@@ -157,7 +177,7 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
                 context,
                 MaterialPageRoute(builder: (_) => const BarcodeScanScreen(selectMode: false)),
               );
-              if (scanned != null) _load();
+              if (scanned != null) _loadLocal();
             },
           ),
           IconButton(icon: const Icon(Icons.upload_file), tooltip: 'Import Excel', onPressed: _importExcel),
@@ -179,12 +199,10 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : TabBarView(
-                    controller: tabs,
-                    children: [_buildList(inStock), _buildList(sold), _buildList(items)],
-                  ),
+            child: TabBarView(
+              controller: tabs,
+              children: [_buildList(inStock), _buildList(sold), _buildList(items)],
+            ),
           ),
         ],
       ),
@@ -207,19 +225,28 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
   Future<void> _onCode(String code) async {
     if (handled) return;
     handled = true;
-    final api = context.read<AppState>().api;
-    final res = await api.get('/barcoded-items', query: {'product_code': code});
-    final list = List<dynamic>.from(res['barcoded_items'] ?? []);
-    if (!mounted) return;
-    if (list.isNotEmpty) {
-      Navigator.pop(context, Map<String, dynamic>.from(list.first));
-    } else {
-      final created = await api.post('/barcoded-items', {
-        'product_code': code,
-        'product_name': 'Item $code',
-      });
-      if (mounted) Navigator.pop(context, Map<String, dynamic>.from(created['barcoded_item']));
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'barcoded_item');
+    final match = all.where((e) => (e['product_code'] ?? '').toString().toLowerCase() == code.toLowerCase()).toList();
+    if (match.isNotEmpty) {
+      if (mounted) Navigator.pop(context, Map<String, dynamic>.from(match.first));
+      return;
     }
+    final body = {
+      'product_code': code,
+      'product_name': 'Item $code',
+      'gross_wt': 0,
+      'stone_wt': 0,
+      'net_wt': 0,
+      'is_sale': false,
+    };
+    final id = await app.saveEntityLocalFirst(
+      entity: 'barcoded_item',
+      record: Map<String, dynamic>.from(body),
+      pushPayload: body,
+    );
+    body['id'] = id;
+    if (mounted) Navigator.pop(context, body);
   }
 
   @override

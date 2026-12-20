@@ -1,0 +1,248 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
+
+class LocalDb {
+  static final LocalDb instance = LocalDb._();
+  LocalDb._();
+
+  Database? _db;
+
+  Future<Database> get db async {
+    if (_db != null) return _db!;
+    final dbDir = await getDatabasesPath();
+    final path = p.join(dbDir, 'jnd_eazy_accounts_cache.db');
+    _db = await openDatabase(
+      path,
+      version: 1,
+      onCreate: (database, version) async {
+        await database.execute('''
+          CREATE TABLE companies (
+            id INTEGER PRIMARY KEY,
+            json_data TEXT NOT NULL
+          )
+        ''');
+        await database.execute('''
+          CREATE TABLE entities (
+            company_id INTEGER NOT NULL,
+            entity_type TEXT NOT NULL,
+            id INTEGER NOT NULL,
+            json_data TEXT NOT NULL,
+            PRIMARY KEY (company_id, entity_type, id)
+          )
+        ''');
+        await database.execute('''
+          CREATE INDEX idx_entities_lookup ON entities (company_id, entity_type)
+        ''');
+        await database.execute('''
+          CREATE TABLE sync_queue (
+            queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company_id INTEGER NOT NULL,
+            entity TEXT NOT NULL,
+            action TEXT NOT NULL,
+            local_id INTEGER,
+            remote_id INTEGER,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )
+        ''');
+        await database.execute('''
+          CREATE TABLE meta (
+            key TEXT PRIMARY KEY,
+            value TEXT
+          )
+        ''');
+      },
+    );
+    return _db!;
+  }
+
+  Future<void> setMeta(String key, String value) async {
+    final d = await db;
+    await d.insert('meta', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<String?> getMeta(String key) async {
+    final d = await db;
+    final rows = await d.query('meta', where: 'key = ?', whereArgs: [key], limit: 1);
+    return rows.isEmpty ? null : rows.first['value']?.toString();
+  }
+
+  Future<void> saveCompanies(List<dynamic> companies) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('companies');
+      for (final c in companies) {
+        final map = Map<String, dynamic>.from(c as Map);
+        await txn.insert('companies', {
+          'id': int.parse(map['id'].toString()),
+          'json_data': jsonEncode(map),
+        });
+      }
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getCompanies() async {
+    final d = await db;
+    final rows = await d.query('companies');
+    return rows.map((r) => Map<String, dynamic>.from(jsonDecode(r['json_data'].toString()))).toList();
+  }
+
+  Future<void> replaceEntities(int companyId, String entityType, List<dynamic> list) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('entities', where: 'company_id = ? AND entity_type = ?', whereArgs: [companyId, entityType]);
+      for (final item in list) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final idVal = int.tryParse((map['id'] ?? '').toString()) ?? map.hashCode;
+        await txn.insert(
+          'entities',
+          {
+            'company_id': companyId,
+            'entity_type': entityType,
+            'id': idVal,
+            'json_data': jsonEncode(map),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  Future<void> upsertEntity(int companyId, String entityType, int id, Map<String, dynamic> map) async {
+    final d = await db;
+    await d.insert(
+      'entities',
+      {
+        'company_id': companyId,
+        'entity_type': entityType,
+        'id': id,
+        'json_data': jsonEncode(map),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteEntity(int companyId, String entityType, int id) async {
+    final d = await db;
+    await d.delete(
+      'entities',
+      where: 'company_id = ? AND entity_type = ? AND id = ?',
+      whereArgs: [companyId, entityType, id],
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getEntities(int companyId, String entityType) async {
+    final d = await db;
+    final rows = await d.query(
+      'entities',
+      where: 'company_id = ? AND entity_type = ?',
+      whereArgs: [companyId, entityType],
+    );
+    return rows.map((r) => Map<String, dynamic>.from(jsonDecode(r['json_data'].toString()))).toList();
+  }
+
+  Future<int> nextTempId() async {
+    final current = int.tryParse(await getMeta('next_temp_id') ?? '-1') ?? -1;
+    await setMeta('next_temp_id', (current - 1).toString());
+    return current;
+  }
+
+  Future<void> enqueueOp({
+    required int companyId,
+    required String entity,
+    required String action,
+    int? localId,
+    int? remoteId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final d = await db;
+    await d.insert('sync_queue', {
+      'company_id': companyId,
+      'entity': entity,
+      'action': action,
+      'local_id': localId,
+      'remote_id': remoteId,
+      'payload_json': jsonEncode(payload),
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getQueuedOps([int? companyId]) async {
+    final d = await db;
+    return companyId == null
+        ? d.query('sync_queue', orderBy: 'queue_id ASC')
+        : d.query('sync_queue', where: 'company_id = ?', whereArgs: [companyId], orderBy: 'queue_id ASC');
+  }
+
+  Future<int> queuedCount([int? companyId]) async {
+    final ops = await getQueuedOps(companyId);
+    return ops.length;
+  }
+
+  Future<void> removeQueuedIds(List<int> queueIds) async {
+    if (queueIds.isEmpty) return;
+    final d = await db;
+    final placeholders = List.filled(queueIds.length, '?').join(',');
+    await d.delete('sync_queue', where: 'queue_id IN ($placeholders)', whereArgs: queueIds);
+  }
+
+  Future<void> replaceIdReferences(int companyId, String entityType, int oldId, int newId) async {
+    final d = await db;
+    final rows = await getEntities(companyId, entityType);
+    for (final r in rows) {
+      if (r['id'] == oldId) {
+        r['id'] = newId;
+        await d.delete('entities', where: 'company_id = ? AND entity_type = ? AND id = ?', whereArgs: [companyId, entityType, oldId]);
+        await upsertEntity(companyId, entityType, newId, r);
+      }
+    }
+  }
+
+  Future<String> writeLocalBackupSnapshot(int companyId, Map<String, dynamic> company) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final backupDir = Directory(p.join(dir.path, 'jnd_easy_accounts_backups'));
+    if (!await backupDir.exists()) {
+      await backupDir.create(recursive: true);
+    }
+
+    final snapshot = {
+      'exported_at': DateTime.now().toIso8601String(),
+      'company': company,
+      'configurations': await getEntities(companyId, 'configuration'),
+      'ledgers': await getEntities(companyId, 'ledger'),
+      'units': await getEntities(companyId, 'unit'),
+      'items': await getEntities(companyId, 'item'),
+      'price_list': await getEntities(companyId, 'price_list'),
+      'boxes': await getEntities(companyId, 'box'),
+      'barcoded_items': await getEntities(companyId, 'barcoded_item'),
+      'orders': await getEntities(companyId, 'order'),
+      'todos': await getEntities(companyId, 'todo'),
+      'vouchers': await getEntities(companyId, 'voucher'),
+      'bhav_entries': await getEntities(companyId, 'bhav'),
+    };
+
+    final filePath = p.join(backupDir.path, 'company_${companyId}_latest_backup.json');
+    await File(filePath).writeAsString(jsonEncode(snapshot));
+    await setMeta('last_backup_path_$companyId', filePath);
+    await setMeta('last_backup_at_$companyId', DateTime.now().toIso8601String());
+    return filePath;
+  }
+
+  Future<void> restoreSnapshotToLocal(int companyId, Map<String, dynamic> snapshot) async {
+    await replaceEntities(companyId, 'configuration', snapshot['configurations'] as List? ?? []);
+    await replaceEntities(companyId, 'ledger', snapshot['ledgers'] as List? ?? []);
+    await replaceEntities(companyId, 'unit', snapshot['units'] as List? ?? []);
+    await replaceEntities(companyId, 'item', snapshot['items'] as List? ?? []);
+    await replaceEntities(companyId, 'price_list', snapshot['price_list'] as List? ?? []);
+    await replaceEntities(companyId, 'box', snapshot['boxes'] as List? ?? []);
+    await replaceEntities(companyId, 'barcoded_item', snapshot['barcoded_items'] as List? ?? []);
+    await replaceEntities(companyId, 'order', snapshot['orders'] as List? ?? []);
+    await replaceEntities(companyId, 'todo', snapshot['todos'] as List? ?? []);
+    await replaceEntities(companyId, 'voucher', snapshot['vouchers'] as List? ?? []);
+    await replaceEntities(companyId, 'bhav', snapshot['bhav_entries'] as List? ?? []);
+    await setMeta('last_sync_at_$companyId', DateTime.now().toIso8601String());
+  }
+}

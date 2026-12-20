@@ -7,6 +7,7 @@ import '../barcode/barcoded_items_screen.dart';
 import '../boxes/boxes_screen.dart';
 import '../orders/orders_screen.dart';
 import '../reports/reports_screens.dart';
+import '../settings/backup_recovery_screen.dart';
 import '../settings/settings_screens.dart';
 import '../stock/stock_screens.dart';
 import '../vouchers/vouchers_screens.dart';
@@ -19,23 +20,44 @@ class CompanyHomeScreen extends StatefulWidget {
 }
 
 class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
-  Map<String, dynamic> stats = {};
-  bool loading = true;
+  Map<String, int> stats = {};
+  int _lastRevision = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _loadStats();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _lastRevision) {
+      _lastRevision = rev;
+      _computeLocalStats();
+    }
   }
 
-  Future<void> _loadStats() async {
-    setState(() => loading = true);
-    try {
-      final res = await context.read<AppState>().api.get('/company/dashboard-stats');
-      stats = res;
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => loading = false);
+  Future<void> _computeLocalStats() async {
+    final app = context.read<AppState>();
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final ledgers = await app.local.getEntities(cid, 'ledger');
+    final vouchers = await app.local.getEntities(cid, 'voucher');
+    final items = await app.local.getEntities(cid, 'item');
+    final boxes = await app.local.getEntities(cid, 'box');
+    final orders = await app.local.getEntities(cid, 'order');
+
+    final todayStr = DateTime.now().toIso8601String().split('T').first;
+    final todaysCount = vouchers.where((v) => (v['voucher_date'] ?? '').toString().startsWith(todayStr)).length;
+    final grpCount = ledgers.where((l) => l['is_group'] == true && l['name'] != 'Default').length;
+    final itemGrpCount = items.where((i) => i['is_group'] == true).length;
+
+    if (mounted) {
+      setState(() {
+        stats = {
+          'account_groups_count': grpCount,
+          'todays_vouchers_count': todaysCount,
+          'item_groups_count': itemGrpCount,
+          'box_count': boxes.length,
+          'orders_count': orders.length,
+        };
+      });
     }
   }
 
@@ -54,7 +76,7 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
               onTap: () async {
                 Navigator.pop(context);
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEditLedgerScreen(isGroup: true)));
-                _loadStats();
+                _computeLocalStats();
               },
             ),
             ListTile(
@@ -64,7 +86,7 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
               onTap: () async {
                 Navigator.pop(context);
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEditItemScreen(isGroup: true)));
-                _loadStats();
+                _computeLocalStats();
               },
             ),
           ],
@@ -83,28 +105,28 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         count: (stats['account_groups_count'] ?? 0).toString(),
         iconAsset: 'assets/icons/new_account_grp_icon1.png',
         fallbackIcon: Icons.account_balance,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountGroupsScreen())).then((_) => _loadStats()),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountGroupsScreen())).then((_) => _computeLocalStats()),
       ),
       _DashTile(
         title: 'VOUCHERS',
         count: (stats['todays_vouchers_count'] ?? 0).toString(),
         iconAsset: 'assets/icons/new_vouchers_icon1.png',
         fallbackIcon: Icons.receipt_long,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllVouchersScreen())).then((_) => _loadStats()),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllVouchersScreen())).then((_) => _computeLocalStats()),
       ),
       _DashTile(
         title: 'STOCK',
         count: (stats['item_groups_count'] ?? 0).toString(),
         iconAsset: 'assets/icons/new_stock_icon1.png',
         fallbackIcon: Icons.inventory_2,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockGroupsScreen())).then((_) => _loadStats()),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockGroupsScreen())).then((_) => _computeLocalStats()),
       ),
       _DashTile(
         title: 'BOX DETAILS',
         count: (stats['box_count'] ?? 0).toString(),
         iconAsset: 'assets/icons/new_vouchers_icon1.png',
         fallbackIcon: Icons.all_inbox,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoxesScreen())).then((_) => _loadStats()),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoxesScreen())).then((_) => _computeLocalStats()),
       ),
       _DashTile(
         title: 'REPORT',
@@ -125,14 +147,14 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         count: (stats['orders_count'] ?? 0).toString(),
         iconAsset: 'assets/icons/ic_bookmark.png',
         fallbackIcon: Icons.assignment,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersTabScreen(initialTab: 0))).then((_) => _loadStats()),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersTabScreen(initialTab: 0))).then((_) => _computeLocalStats()),
       ),
       _DashTile(
         title: 'VENDOR',
         count: null,
         iconAsset: 'assets/icons/ic_vendor.png',
         fallbackIcon: Icons.storefront,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersTabScreen(initialTab: 1))).then((_) => _loadStats()),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersTabScreen(initialTab: 1))).then((_) => _computeLocalStats()),
       ),
       _DashTile(
         title: 'BARCODED ITEMS',
@@ -149,21 +171,11 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TodosScreen())),
       ),
       _DashTile(
-        title: 'GOOGLE DRIVE BACKUP',
+        title: 'BACKUP & RECOVERY',
         count: null,
         iconAsset: 'assets/icons/new_account_grp_icon1.png',
         fallbackIcon: Icons.cloud_upload,
-        onTap: () async {
-          try {
-            final res = await app.api.post('/company/backup-drive');
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Snapshot saved (${res['backup']?['storage'] ?? 'cloud'})')),
-            );
-          } catch (e) {
-            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Backup failed: $e')));
-          }
-        },
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRecoveryScreen())),
       ),
       _DashTile(
         title: 'COMPANY USERS',
@@ -177,14 +189,19 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
     return Scaffold(
       appBar: LegacyAppBar(
         title: (company['name'] ?? 'Company').toString(),
-        subtitle: '${company['currency_code'] ?? 'INR'} (${company['currency_symbol'] ?? '₹'}) • Cloud Live',
+        subtitle: '${company['currency_code'] ?? 'INR'} (${company['currency_symbol'] ?? '₹'}) • ${app.syncStatusText}',
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadStats),
+          IconButton(
+            icon: app.isSyncing
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                : const Icon(Icons.sync),
+            onPressed: () => app.syncNow(forceSnapshot: false),
+          ),
           IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _loadStats,
+        onRefresh: () => app.syncNow(forceSnapshot: false),
         child: GridView.builder(
           padding: const EdgeInsets.all(10),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

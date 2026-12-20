@@ -16,27 +16,35 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
   List<dynamic> orders = [];
   List<dynamic> ledgers = [];
   List<dynamic> items = [];
-  bool loading = true;
+  int _rev = -1;
 
   @override
   void initState() {
     super.initState();
     tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
-    _load();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final api = context.read<AppState>().api;
-    final oRes = await api.get('/orders');
-    final lRes = await api.get('/ledgers', query: {'is_group': 'false'});
-    final iRes = await api.get('/items', query: {'is_group': 'false'});
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
+  }
+
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final cid = app.api.companyId!;
+    final oAll = await app.local.getEntities(cid, 'order');
+    final lAll = await app.local.getEntities(cid, 'ledger');
+    final iAll = await app.local.getEntities(cid, 'item');
     if (mounted) {
       setState(() {
-        orders = List<dynamic>.from(oRes['orders'] ?? []);
-        ledgers = List<dynamic>.from(lRes['ledgers'] ?? []);
-        items = List<dynamic>.from(iRes['items'] ?? []);
-        loading = false;
+        orders = oAll;
+        ledgers = lAll.where((l) => l['is_group'] != true).toList();
+        items = iAll.where((i) => i['is_group'] != true).toList();
       });
     }
   }
@@ -48,7 +56,7 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
     final itemNameCtrl = TextEditingController(text: items.isNotEmpty ? items.first['name'].toString() : '');
     final qtyCtrl = TextEditingController(text: '1');
     final noteCtrl = TextEditingController();
-    DateTime dueDate = DateTime.now().add(const Duration(days: 7));
+    final dueDate = DateTime.now().add(const Duration(days: 7));
 
     showDialog(
       context: context,
@@ -90,18 +98,26 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () async {
-              await context.read<AppState>().api.post('/orders', {
+              final partyObj = ledgers.firstWhere((l) => l['id'] == partyId, orElse: () => {'name': 'Party'});
+              final body = {
                 'order_type': type,
                 'order_date': DateTime.now().toIso8601String(),
                 'due_date': dueDate.toIso8601String(),
                 'party_ledger_id': partyId,
                 'note': noteCtrl.text.trim(),
+                'status': 'Pending',
                 'items': [
                   {'item_id': itemId, 'item_name': itemNameCtrl.text.trim(), 'quantity': double.tryParse(qtyCtrl.text) ?? 1},
                 ],
-              });
+              };
+              final rec = Map<String, dynamic>.from(body)..['party'] = partyObj;
+              await context.read<AppState>().saveEntityLocalFirst(
+                entity: 'order',
+                record: rec,
+                pushPayload: body,
+              );
               if (mounted) Navigator.pop(context);
-              _load();
+              _loadLocal();
             },
             child: const Text('SAVE'),
           ),
@@ -127,8 +143,14 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
             value: o['status']?.toString() ?? 'Pending',
             items: const ['Pending', 'In Progress', 'Completed', 'Cancelled'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
             onChanged: (val) async {
-              await app.api.put('/orders/${o['id']}', {'status': val});
-              _load();
+              o['status'] = val;
+              await app.saveEntityLocalFirst(
+                entity: 'order',
+                existingId: o['id'],
+                record: o,
+                pushPayload: {'status': val, 'note': o['note']},
+              );
+              _loadLocal();
             },
           ),
         );
@@ -153,9 +175,7 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : TabBarView(controller: tabs, children: [_orderList('order'), _orderList('vendor')]),
+            child: TabBarView(controller: tabs, children: [_orderList('order'), _orderList('vendor')]),
           ),
         ],
       ),

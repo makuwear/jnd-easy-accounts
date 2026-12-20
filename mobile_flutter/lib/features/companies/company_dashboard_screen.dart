@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
@@ -14,7 +15,7 @@ class CompanyDashboardScreen extends StatefulWidget {
 }
 
 class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
-  List<dynamic> companies = [];
+  List<dynamic> allCompanies = [];
   bool loading = true;
   String? error;
   String search = '';
@@ -26,18 +27,35 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    final app = context.read<AppState>();
+    // 1. Instant local SQLite render (0ms lag)
+    final cached = await app.local.getCompanies();
+    if (cached.isNotEmpty && mounted) {
+      setState(() {
+        allCompanies = cached;
+        loading = false;
+      });
+    }
+
+    // 2. Refresh from cloud in background
     try {
-      final app = context.read<AppState>();
-      final res = await app.api.get('/companies', query: {'search': search});
-      companies = List<dynamic>.from(res['companies'] ?? []);
+      final res = await app.api.get('/companies');
+      final list = List<dynamic>.from(res['companies'] ?? []);
+      await app.local.saveCompanies(list);
+      if (mounted) {
+        setState(() {
+          allCompanies = list;
+          loading = false;
+          error = null;
+        });
+      }
     } catch (e) {
-      error = e.toString();
-    } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() {
+          loading = false;
+          if (allCompanies.isEmpty) error = e.toString();
+        });
+      }
     }
   }
 
@@ -70,7 +88,7 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.cloud_upload, color: AppTheme.appthemePrimary),
-              title: const Text('Backup Company to Google Drive'),
+              title: const Text('Backup Company Now'),
               onTap: () async {
                 Navigator.pop(context);
                 await _backupCompany(company);
@@ -103,10 +121,10 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
     final app = context.read<AppState>();
     try {
       await app.selectCompany(company);
-      final res = await app.api.post('/company/backup-drive');
+      await app.syncNow(forceSnapshot: true);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Backup complete (${res['backup']?['storage'] ?? 'cloud'})')),
+        const SnackBar(content: Text('Backup saved to Cloud & Local Device!')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -136,15 +154,18 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final filtered = search.trim().isEmpty
+        ? allCompanies
+        : allCompanies
+            .where((c) => (c['name'] ?? '').toString().toLowerCase().contains(search.trim().toLowerCase()))
+            .toList();
+
     return Scaffold(
       appBar: LegacyAppBar(
         title: 'Eazy Accounts',
         subtitle: app.user?['email']?.toString(),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _load,
-          ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           PopupMenuButton<String>(
             color: AppTheme.dashboardMenuBg,
             onSelected: (v) async {
@@ -176,16 +197,13 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
                 prefixIcon: Icon(Icons.search),
                 hintText: 'Search Company...',
               ),
-              onChanged: (val) {
-                search = val;
-                _load();
-              },
+              onChanged: (val) => setState(() => search = val),
             ),
           ),
           Expanded(
-            child: loading
+            child: loading && filtered.isEmpty
                 ? const Center(child: CircularProgressIndicator())
-                : error != null
+                : error != null && filtered.isEmpty
                     ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -196,7 +214,7 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
                           ],
                         ),
                       )
-                    : companies.isEmpty
+                    : filtered.isEmpty
                         ? Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -224,9 +242,9 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
                               mainAxisSpacing: 10,
                               childAspectRatio: 1.25,
                             ),
-                            itemCount: companies.length,
+                            itemCount: filtered.length,
                             itemBuilder: (_, i) {
-                              final c = Map<String, dynamic>.from(companies[i]);
+                              final c = Map<String, dynamic>.from(filtered[i]);
                               return InkWell(
                                 onTap: () => _openCompany(c),
                                 onLongPress: () => _showCompanyMenu(c),

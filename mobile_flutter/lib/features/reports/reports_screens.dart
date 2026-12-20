@@ -67,26 +67,43 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
   DateTime? fromDate;
   DateTime? toDate;
   List<dynamic> vouchers = [];
-  Map<String, dynamic> summary = {};
-  bool loading = true;
+  double totalDr = 0;
+  double totalCr = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/reports/day-summary', query: {
-      if (fromDate != null) 'from_date': fromDate!.toIso8601String(),
-      if (toDate != null) 'to_date': toDate!.toIso8601String(),
-    });
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final filtered = all.where((v) {
+      try {
+        final dt = DateTime.parse(v['voucher_date'].toString());
+        if (fromDate != null && dt.isBefore(DateTime(fromDate!.year, fromDate!.month, fromDate!.day))) return false;
+        if (toDate != null && dt.isAfter(DateTime(toDate!.year, toDate!.month, toDate!.day, 23, 59, 59))) return false;
+      } catch (_) {}
+      return true;
+    }).toList()
+      ..sort((a, b) => (b['voucher_date'] ?? '').toString().compareTo((a['voucher_date'] ?? '').toString()));
+
+    double dr = 0;
+    double cr = 0;
+    for (final v in filtered) {
+      final amt = ((v['amount_currency1'] ?? 0) as num).toDouble();
+      if (['Sales', 'Payment', 'Purchase Return'].contains(v['type'])) {
+        dr += amt;
+      } else {
+        cr += amt;
+      }
+    }
     if (mounted) {
       setState(() {
-        vouchers = List<dynamic>.from(res['vouchers'] ?? []);
-        summary = Map<String, dynamic>.from(res['summary'] ?? {});
-        loading = false;
+        vouchers = filtered;
+        totalDr = dr;
+        totalCr = cr;
       });
     }
   }
@@ -112,7 +129,7 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
               if (r != null) {
                 fromDate = r.start;
                 toDate = r.end;
-                _load();
+                _loadLocal();
               }
             },
           ),
@@ -126,26 +143,24 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Dr: ${app.formatAmount((summary['total_debit'] ?? 0) as num)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                Text('Cr: ${app.formatAmount((summary['total_credit'] ?? 0) as num)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Text('Dr: ${app.formatAmount(totalDr)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Text('Cr: ${app.formatAmount(totalCr)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               ],
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: vouchers.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final v = Map<String, dynamic>.from(vouchers[i]);
-                      return ListTile(
-                        title: Text('${v['type']} • ${v['party_ledger']?['name'] ?? '-'}'),
-                        subtitle: Text('${app.formatDate(v['voucher_date'])} | #${v['voucher_number']}'),
-                        trailing: Text(app.formatAmount((v['amount_currency1'] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
-                      );
-                    },
-                  ),
+            child: ListView.separated(
+              itemCount: vouchers.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final v = Map<String, dynamic>.from(vouchers[i]);
+                return ListTile(
+                  title: Text('${v['type']} • ${v['party_ledger']?['name'] ?? '-'}'),
+                  subtitle: Text('${app.formatDate(v['voucher_date'])} | #${v['voucher_number']}'),
+                  trailing: Text(app.formatAmount((v['amount_currency1'] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -163,22 +178,38 @@ class BookReportScreen extends StatefulWidget {
 }
 
 class _BookReportScreenState extends State<BookReportScreen> {
-  Map<String, dynamic> data = {};
-  bool loading = true;
+  List<dynamic> rows = [];
+  double totalAmt = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/reports/book/${widget.bookKey}');
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final typeMap = {
+      'sales': 'Sales',
+      'purchase': 'Purchase',
+      'sale-return': 'Sale Return',
+      'purchase-return': 'Purchase Return',
+    };
+
+    List<dynamic> filtered;
+    if (widget.bookKey == 'cash' || widget.bookKey == 'bank') {
+      filtered = all.where((v) => v['type'] == 'Payment' || v['type'] == 'Receipt').toList();
+    } else {
+      final target = typeMap[widget.bookKey];
+      filtered = target == null ? all : all.where((v) => v['type'] == target).toList();
+    }
+    filtered.sort((a, b) => (b['voucher_date'] ?? '').toString().compareTo((a['voucher_date'] ?? '').toString()));
+    final sum = filtered.fold<double>(0, (s, v) => s + ((v['amount_currency1'] ?? 0) as num).toDouble());
     if (mounted) {
       setState(() {
-        data = res;
-        loading = false;
+        rows = filtered;
+        totalAmt = sum;
       });
     }
   }
@@ -186,50 +217,36 @@ class _BookReportScreenState extends State<BookReportScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final rows = List<dynamic>.from(data['rows'] ?? []);
     return Scaffold(
       appBar: LegacyAppBar(title: (app.activeCompany?['name'] ?? '').toString(), subtitle: widget.title),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                if (data.containsKey('closing_balance'))
-                  Container(
-                    width: double.infinity,
-                    color: AppTheme.tableHeader,
-                    padding: const EdgeInsets.all(10),
-                    child: Text(
-                      'Opening: ${app.formatAmount((data['opening_balance'] ?? 0) as num)}   |   Closing: ${app.formatAmount((data['closing_balance'] ?? 0) as num)}',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  )
-                else
-                  Container(
-                    width: double.infinity,
-                    color: AppTheme.tableHeader,
-                    padding: const EdgeInsets.all(10),
-                    child: Text(
-                      'Total (${data['count'] ?? 0}): ${app.formatAmount((data['total_amount1'] ?? 0) as num)}',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: rows.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final r = Map<String, dynamic>.from(rows[i]);
-                      final amt = (r['amount_currency1'] ?? 0) as num;
-                      return ListTile(
-                        title: Text(r['party_ledger']?['name']?.toString() ?? r['voucher_type']?.toString() ?? r['type']?.toString() ?? ''),
-                        subtitle: Text('${app.formatDate(r['voucher_date'])} | ${r['voucher_number'] ?? ''}'),
-                        trailing: Text(app.formatAmount(amt, withDrCr: true), style: const TextStyle(fontWeight: FontWeight.bold)),
-                      );
-                    },
-                  ),
-                ),
-              ],
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            color: AppTheme.tableHeader,
+            padding: const EdgeInsets.all(10),
+            child: Text(
+              'Total (${rows.length}): ${app.formatAmount(totalAmt)}',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              itemCount: rows.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final r = Map<String, dynamic>.from(rows[i]);
+                final amt = (r['amount_currency1'] ?? 0) as num;
+                return ListTile(
+                  title: Text(r['party_ledger']?['name']?.toString() ?? r['type']?.toString() ?? ''),
+                  subtitle: Text('${app.formatDate(r['voucher_date'])} | #${r['voucher_number'] ?? ''}'),
+                  trailing: Text(app.formatAmount(amt, withDrCr: true), style: const TextStyle(fontWeight: FontWeight.bold)),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -243,22 +260,41 @@ class LedgerStatementScreen extends StatefulWidget {
 }
 
 class _LedgerStatementScreenState extends State<LedgerStatementScreen> {
-  Map<String, dynamic> data = {};
-  bool loading = true;
+  List<Map<String, dynamic>> rows = [];
+  double opening = 0;
+  double closing = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/reports/ledger/${widget.ledger['id']}');
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final allVouchers = await app.local.getEntities(app.api.companyId!, 'voucher');
+    opening = ((widget.ledger['opening_balance_currency1'] ?? 0) as num).toDouble();
+    final matched = allVouchers.where((v) => v['party_ledger_id'] == widget.ledger['id']).toList()
+      ..sort((a, b) => (a['voucher_date'] ?? '').toString().compareTo((b['voucher_date'] ?? '').toString()));
+
+    double running = opening;
+    final built = <Map<String, dynamic>>[];
+    for (final v in matched) {
+      final amt = ((v['amount_currency1'] ?? 0) as num).toDouble();
+      final signed = ['Sales', 'Payment', 'Purchase Return'].contains(v['type']) ? -amt : amt;
+      running += signed;
+      built.add({
+        'voucher_type': v['type'],
+        'voucher_number': v['voucher_number'] ?? v['id'],
+        'voucher_date': v['voucher_date'],
+        'amount_currency1': signed,
+        'running_balance1': running,
+      });
+    }
     if (mounted) {
       setState(() {
-        data = res;
-        loading = false;
+        rows = built.reversed.toList();
+        closing = running;
       });
     }
   }
@@ -266,45 +302,42 @@ class _LedgerStatementScreenState extends State<LedgerStatementScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final rows = List<dynamic>.from(data['rows'] ?? []);
     return Scaffold(
       appBar: LegacyAppBar(title: widget.ledger['name'].toString(), subtitle: 'Account Report / Statement'),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            color: AppTheme.tableHeader,
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: double.infinity,
-                  color: AppTheme.tableHeader,
-                  padding: const EdgeInsets.all(10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Opening: ${app.formatAmount((data['opening_balance'] ?? 0) as num, withDrCr: true)}', style: const TextStyle(color: Colors.white)),
-                      Text('Closing: ${app.formatAmount((data['closing_balance'] ?? 0) as num, withDrCr: true)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: rows.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final r = Map<String, dynamic>.from(rows[i]);
-                      final amt = (r['amount_currency1'] ?? 0) as num;
-                      return ListTile(
-                        title: Text('${r['voucher_type']} #${r['voucher_number']}'),
-                        subtitle: Text('${app.formatDate(r['voucher_date'])} | Bal: ${app.formatAmount((r['running_balance1'] ?? 0) as num, withDrCr: true)}'),
-                        trailing: Text(
-                          app.formatAmount(amt, withDrCr: true),
-                          style: TextStyle(fontWeight: FontWeight.bold, color: amt < 0 ? AppTheme.debitRed : AppTheme.creditGreen),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+                Text('Opening: ${app.formatAmount(opening, withDrCr: true)}', style: const TextStyle(color: Colors.white)),
+                Text('Closing: ${app.formatAmount(closing, withDrCr: true)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               ],
             ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              itemCount: rows.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final r = rows[i];
+                final amt = (r['amount_currency1'] ?? 0) as num;
+                return ListTile(
+                  title: Text('${r['voucher_type']} #${r['voucher_number']}'),
+                  subtitle: Text('${app.formatDate(r['voucher_date'])} | Bal: ${app.formatAmount((r['running_balance1'] ?? 0) as num, withDrCr: true)}'),
+                  trailing: Text(
+                    app.formatAmount(amt, withDrCr: true),
+                    style: TextStyle(fontWeight: FontWeight.bold, color: amt < 0 ? AppTheme.debitRed : AppTheme.creditGreen),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -317,21 +350,36 @@ class StockRegisterScreen extends StatefulWidget {
 }
 
 class _StockRegisterScreenState extends State<StockRegisterScreen> {
-  Map<String, dynamic> data = {};
-  bool loading = true;
+  List<dynamic> items = [];
+  double totalGross = 0;
+  double totalNett = 0;
+  double totalVal = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    final res = await context.read<AppState>().api.get('/reports/stock-register');
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'item');
+    final list = all.where((i) => i['is_group'] != true).toList();
+    double g = 0, n = 0, v = 0;
+    for (final it in list) {
+      final gq = ((it['gross_quantity'] ?? 0) as num).toDouble();
+      final nq = ((it['nett_quantity'] ?? 0) as num).toDouble();
+      final pr = ((it['price_currency1'] ?? 0) as num).toDouble();
+      g += gq;
+      n += nq;
+      v += nq * pr;
+    }
     if (mounted) {
       setState(() {
-        data = res;
-        loading = false;
+        items = list;
+        totalGross = g;
+        totalNett = n;
+        totalVal = v;
       });
     }
   }
@@ -339,38 +387,35 @@ class _StockRegisterScreenState extends State<StockRegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final items = List<dynamic>.from(data['items'] ?? []);
     return Scaffold(
       appBar: const LegacyAppBar(title: 'Stock Register'),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                Container(
-                  width: double.infinity,
-                  color: AppTheme.tableHeader,
-                  padding: const EdgeInsets.all(10),
-                  child: Text(
-                    'Gross: ${data['total_gross_qty'] ?? 0} | Nett: ${data['total_nett_qty'] ?? 0} | Value: ${app.formatAmount((data['total_value'] ?? 0) as num)}',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final it = Map<String, dynamic>.from(items[i]);
-                      return ListTile(
-                        title: Text(it['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('Gross: ${it['gross_quantity']} | Nett: ${it['nett_quantity']} ${it['unit_display_name'] ?? ''}'),
-                        trailing: Text(app.formatAmount(((it['nett_quantity'] ?? 0) as num) * ((it['price_currency1'] ?? 0) as num))),
-                      );
-                    },
-                  ),
-                ),
-              ],
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            color: AppTheme.tableHeader,
+            padding: const EdgeInsets.all(10),
+            child: Text(
+              'Gross: ${totalGross.toStringAsFixed(3)} | Nett: ${totalNett.toStringAsFixed(3)} | Value: ${app.formatAmount(totalVal)}',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final it = Map<String, dynamic>.from(items[i]);
+                return ListTile(
+                  title: Text(it['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('Gross: ${it['gross_quantity']} | Nett: ${it['nett_quantity']} ${it['unit_display_name'] ?? ''}'),
+                  trailing: Text(app.formatAmount(((it['nett_quantity'] ?? 0) as num) * ((it['price_currency1'] ?? 0) as num))),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -383,45 +428,37 @@ class BhavBookScreen extends StatefulWidget {
 }
 
 class _BhavBookScreenState extends State<BhavBookScreen> {
-  Map<String, dynamic> data = {};
-  bool loading = true;
+  List<dynamic> rows = [];
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    final res = await context.read<AppState>().api.get('/reports/bhav-book');
-    if (mounted) {
-      setState(() {
-        data = res;
-        loading = false;
-      });
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final list = await app.local.getEntities(app.api.companyId!, 'bhav');
+    if (mounted) setState(() => rows = list);
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final rows = List<dynamic>.from(data['rows'] ?? []);
     return Scaffold(
       appBar: const LegacyAppBar(title: 'Bhav Book'),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: rows.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, i) {
-                final b = Map<String, dynamic>.from(rows[i]);
-                return ListTile(
-                  title: Text('${b['bhav_type']} • ${b['party']?['name'] ?? '-'}'),
-                  subtitle: Text(app.formatDate(b['bhav_date'])),
-                  trailing: Text('Dr: ${b['debit_amount1']} | Cr: ${b['credit_amount1']}'),
-                );
-              },
-            ),
+      body: ListView.separated(
+        itemCount: rows.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          final b = Map<String, dynamic>.from(rows[i]);
+          return ListTile(
+            title: Text('${b['bhav_type']} • ${b['party']?['name'] ?? '-'}'),
+            subtitle: Text(app.formatDate(b['bhav_date'])),
+            trailing: Text('Dr: ${b['debit_amount1']} | Cr: ${b['credit_amount1']}'),
+          );
+        },
+      ),
     );
   }
 }
@@ -435,22 +472,25 @@ class GstReportScreen extends StatefulWidget {
 
 class _GstReportScreenState extends State<GstReportScreen> with SingleTickerProviderStateMixin {
   late TabController tabs;
-  Map<String, dynamic> data = {};
-  bool loading = true;
+  List<dynamic> cgst = [];
+  List<dynamic> sgst = [];
+  List<dynamic> igst = [];
 
   @override
   void initState() {
     super.initState();
     tabs = TabController(length: 3, vsync: this);
-    _load();
+    _loadLocal();
   }
 
-  Future<void> _load() async {
-    final res = await context.read<AppState>().api.get('/reports/gst');
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'voucher');
     if (mounted) {
       setState(() {
-        data = res;
-        loading = false;
+        cgst = all.where((v) => ((v['cgst_amount'] ?? 0) as num) > 0).toList();
+        sgst = all.where((v) => ((v['sgst_amount'] ?? 0) as num) > 0).toList();
+        igst = all.where((v) => ((v['igst_amount'] ?? 0) as num) > 0).toList();
       });
     }
   }
@@ -464,7 +504,7 @@ class _GstReportScreenState extends State<GstReportScreen> with SingleTickerProv
       itemBuilder: (_, i) {
         final r = Map<String, dynamic>.from(rows[i]);
         return ListTile(
-          title: Text('${r['party_name']} (${r['party_gstin'] ?? ''})'),
+          title: Text('${r['party_ledger']?['name'] ?? '-'} (${r['party_ledger']?['gstin_no'] ?? ''})'),
           subtitle: Text('${r['type']} #${r['voucher_number']} | Taxable: ${app.formatAmount((r['taxable_amount'] ?? 0) as num)}'),
           trailing: Text(app.formatAmount((r[taxKey] ?? 0) as num), style: const TextStyle(fontWeight: FontWeight.bold)),
         );
@@ -488,16 +528,14 @@ class _GstReportScreenState extends State<GstReportScreen> with SingleTickerProv
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : TabBarView(
-                    controller: tabs,
-                    children: [
-                      _gstTab(List<dynamic>.from(data['cgst'] ?? []), 'cgst_amount'),
-                      _gstTab(List<dynamic>.from(data['sgst'] ?? []), 'sgst_amount'),
-                      _gstTab(List<dynamic>.from(data['igst'] ?? []), 'igst_amount'),
-                    ],
-                  ),
+            child: TabBarView(
+              controller: tabs,
+              children: [
+                _gstTab(cgst, 'cgst_amount'),
+                _gstTab(sgst, 'sgst_amount'),
+                _gstTab(igst, 'igst_amount'),
+              ],
+            ),
           ),
         ],
       ),

@@ -29,72 +29,76 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
   ];
   String selectedType = 'ALL';
   String freezeFilter = 'all';
-  List<dynamic> vouchers = [];
-  bool loading = true;
+  List<dynamic> allVouchers = [];
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    try {
-      final res = await context.read<AppState>().api.get('/vouchers', query: {
-        'type': selectedType,
-        'freeze': freezeFilter,
-      });
-      final paginator = res['vouchers'] as Map<String, dynamic>? ?? {};
-      vouchers = List<dynamic>.from(paginator['data'] ?? []);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final list = await app.local.getEntities(app.api.companyId!, 'voucher');
+    list.sort((a, b) => (b['voucher_date'] ?? '').toString().compareTo((a['voucher_date'] ?? '').toString()));
+    if (mounted) setState(() => allVouchers = list);
   }
 
   Future<void> _printOrShareVoucher(Map<String, dynamic> v) async {
     final app = context.read<AppState>();
     try {
-      final bytes = await app.api.downloadBytes('/vouchers/${v['id']}/pdf');
-      await Printing.layoutPdf(onLayout: (_) async => Uint8List.fromList(bytes));
-    } catch (_) {
-      final doc = pw.Document();
-      doc.addPage(
-        pw.Page(
-          build: (_) => pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Text('${app.activeCompany?['name'] ?? 'Eazy Accounts'}', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 6),
-              pw.Text('${v['type']} Voucher #${v['voucher_number']}'),
-              pw.Text('Date: ${app.formatDate(v['voucher_date'])}'),
-              pw.Text('Party: ${v['party_ledger']?['name'] ?? '-'}'),
-              pw.Divider(),
-              pw.Text('Amount: ${app.formatAmount((v['amount_currency1'] ?? 0) as num)}'),
-              if ((v['narration'] ?? '').toString().isNotEmpty) pw.Text('Narration: ${v['narration']}'),
-            ],
-          ),
+      if ((v['id'] as int) > 0) {
+        final bytes = await app.api.downloadBytes('/vouchers/${v['id']}/pdf');
+        await Printing.layoutPdf(onLayout: (_) async => Uint8List.fromList(bytes));
+        return;
+      }
+    } catch (_) {}
+
+    final doc = pw.Document();
+    doc.addPage(
+      pw.Page(
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text('${app.activeCompany?['name'] ?? 'Eazy Accounts'}', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            pw.Text('${v['type']} Voucher #${v['voucher_number'] ?? v['id']}'),
+            pw.Text('Date: ${app.formatDate(v['voucher_date'])}'),
+            pw.Text('Party: ${v['party_ledger']?['name'] ?? '-'}'),
+            pw.Divider(),
+            pw.Text('Amount: ${app.formatAmount((v['amount_currency1'] ?? 0) as num)}'),
+            if ((v['narration'] ?? '').toString().isNotEmpty) pw.Text('Narration: ${v['narration']}'),
+          ],
         ),
-      );
-      await Printing.layoutPdf(onLayout: (_) async => doc.save());
-    }
+      ),
+    );
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final vouchers = allVouchers.where((v) {
+      if (selectedType != 'ALL' && v['type'] != selectedType) return false;
+      if (freezeFilter == 'freezed' && v['is_freeze'] != true) return false;
+      if (freezeFilter == 'unfreezed' && v['is_freeze'] == true) return false;
+      return true;
+    }).toList();
+
     return Scaffold(
       appBar: LegacyAppBar(
         title: (app.activeCompany?['name'] ?? '').toString(),
-        subtitle: 'All Vouchers',
+        subtitle: 'All Vouchers • ${app.syncStatusText}',
         actions: [
           PopupMenuButton<String>(
             color: AppTheme.dashboardMenuBg,
             icon: const Icon(Icons.filter_list),
-            onSelected: (v) {
-              freezeFilter = v;
-              _load();
-            },
+            onSelected: (v) => setState(() => freezeFilter = v),
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'all', child: Text('All (Freezed & Unfreezed)', style: TextStyle(color: Colors.white))),
               PopupMenuItem(value: 'freezed', child: Text('Freezed Only', style: TextStyle(color: Colors.white))),
@@ -112,54 +116,49 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
               value: selectedType,
               decoration: const InputDecoration(labelText: 'Voucher Type'),
               items: filterTypes.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
-              onChanged: (v) {
-                selectedType = v ?? 'ALL';
-                _load();
-              },
+              onChanged: (v) => setState(() => selectedType = v ?? 'ALL'),
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : vouchers.isEmpty
-                    ? const Center(child: Text('No vouchers found.'))
-                    : ListView.separated(
-                        itemCount: vouchers.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
-                        itemBuilder: (_, i) {
-                          final v = Map<String, dynamic>.from(vouchers[i]);
-                          final isDebit = ['Sales', 'Payment', 'Purchase Return'].contains(v['type']);
-                          final amt = (v['amount_currency1'] ?? 0) as num;
-                          return ListTile(
-                            leading: Icon(
-                              v['is_freeze'] == true ? Icons.lock : Icons.receipt_long,
-                              color: v['is_freeze'] == true ? AppTheme.gold : AppTheme.primaryDark,
+            child: vouchers.isEmpty
+                ? const Center(child: Text('No vouchers found. Tap + to create one.'))
+                : ListView.separated(
+                    itemCount: vouchers.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final v = Map<String, dynamic>.from(vouchers[i]);
+                      final isDebit = ['Sales', 'Payment', 'Purchase Return'].contains(v['type']);
+                      final amt = (v['amount_currency1'] ?? 0) as num;
+                      return ListTile(
+                        leading: Icon(
+                          v['is_freeze'] == true ? Icons.lock : Icons.receipt_long,
+                          color: v['is_freeze'] == true ? AppTheme.gold : AppTheme.primaryDark,
+                        ),
+                        title: Text('${v['type']} • ${v['party_ledger']?['name'] ?? 'Party'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('${app.formatDate(v['voucher_date'])} | #${v['voucher_number'] ?? v['id']}'),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              app.formatAmount(amt),
+                              style: TextStyle(fontWeight: FontWeight.bold, color: isDebit ? AppTheme.debitRed : AppTheme.creditGreen),
                             ),
-                            title: Text('${v['type']} • ${v['party_ledger']?['name'] ?? 'Party'}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Text('${app.formatDate(v['voucher_date'])} | #${v['voucher_number'] ?? v['id']}'),
-                            trailing: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  app.formatAmount(amt),
-                                  style: TextStyle(fontWeight: FontWeight.bold, color: isDebit ? AppTheme.debitRed : AppTheme.creditGreen),
-                                ),
-                                if ((v['attachments'] as List?)?.isNotEmpty == true)
-                                  const Icon(Icons.attach_file, size: 14, color: AppTheme.primaryDark),
-                              ],
-                            ),
-                            onTap: () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => AddEditVoucherScreen(initialType: v['type'], existing: v)),
-                              );
-                              _load();
-                            },
-                            onLongPress: () => _showVoucherActions(v),
+                            if ((v['attachments'] as List?)?.isNotEmpty == true)
+                              const Icon(Icons.attach_file, size: 14, color: AppTheme.primaryDark),
+                          ],
+                        ),
+                        onTap: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => AddEditVoucherScreen(initialType: v['type'], existing: v)),
                           );
+                          _loadLocal();
                         },
-                      ),
+                        onLongPress: () => _showVoucherActions(v),
+                      );
+                    },
+                  ),
           ),
         ],
       ),
@@ -183,7 +182,7 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
                 onTap: () async {
                   Navigator.pop(context);
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditVoucherScreen(initialType: t)));
-                  _load();
+                  _loadLocal();
                 },
               ),
           ],
@@ -193,6 +192,7 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
   }
 
   void _showVoucherActions(Map<String, dynamic> v) {
+    final app = context.read<AppState>();
     showModalBottomSheet(
       context: context,
       builder: (_) => SafeArea(
@@ -211,8 +211,18 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
               title: Text(v['is_freeze'] == true ? 'Unfreeze Voucher' : 'Freeze Voucher'),
               onTap: () async {
                 Navigator.pop(context);
-                await context.read<AppState>().api.post('/vouchers/${v['id']}/freeze');
-                _load();
+                v['is_freeze'] = !(v['is_freeze'] == true);
+                await app.local.upsertEntity(app.api.companyId!, 'voucher', v['id'], v);
+                await app.local.enqueueOp(
+                  companyId: app.api.companyId!,
+                  entity: 'voucher',
+                  action: 'freeze',
+                  localId: v['id'],
+                  remoteId: (v['id'] as int) > 0 ? v['id'] : null,
+                  payload: {},
+                );
+                app.syncNow();
+                _loadLocal();
               },
             ),
             if (v['is_freeze'] != true)
@@ -221,8 +231,8 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
                 title: const Text('Delete Voucher', style: TextStyle(color: Colors.red)),
                 onTap: () async {
                   Navigator.pop(context);
-                  await context.read<AppState>().api.delete('/vouchers/${v['id']}');
-                  _load();
+                  await app.deleteEntityLocalFirst(entity: 'voucher', id: v['id']);
+                  _loadLocal();
                 },
               ),
           ],
@@ -288,19 +298,22 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
     } else if (widget.initialParty != null) {
       partyLedgerId = widget.initialParty!['id'];
     }
-    _bootstrap();
+    _bootstrapLocal();
   }
 
-  Future<void> _bootstrap() async {
-    final api = context.read<AppState>().api;
-    final lRes = await api.get('/ledgers', query: {'is_group': 'false'});
-    final iRes = await api.get('/items', query: {'is_group': 'false'});
-    final bRes = await api.get('/boxes');
+  Future<void> _bootstrapLocal() async {
+    final app = context.read<AppState>();
+    final cid = app.api.companyId!;
+    final lAll = await app.local.getEntities(cid, 'ledger');
+    final iAll = await app.local.getEntities(cid, 'item');
+    final bAll = await app.local.getEntities(cid, 'box');
+    final pAll = await app.local.getEntities(cid, 'price_list');
+
     if (mounted) {
       setState(() {
-        ledgers = List<dynamic>.from(lRes['ledgers'] ?? []);
-        itemsMaster = List<dynamic>.from(iRes['items'] ?? []);
-        boxes = List<dynamic>.from(bRes['boxes'] ?? []);
+        ledgers = lAll.where((l) => l['is_group'] != true).toList();
+        itemsMaster = iAll.where((i) => i['is_group'] != true).toList();
+        boxes = bAll;
         if (partyLedgerId == null) {
           final nonSys = ledgers.where((l) => l['is_system'] != true).toList();
           partyLedgerId = nonSys.isNotEmpty ? nonSys.first['id'] : (ledgers.isNotEmpty ? ledgers.first['id'] : null);
@@ -316,16 +329,10 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
           final match = ledgers.firstWhere((l) => l['name'] == target, orElse: () => ledgers.first);
           counterLedgerId = match['id'];
         }
+        partyPrices = pAll.where((p) => p['ledger_id'] == partyLedgerId).toList();
         loading = false;
       });
-      if (partyLedgerId != null) _loadPartyPrices();
     }
-  }
-
-  Future<void> _loadPartyPrices() async {
-    if (partyLedgerId == null) return;
-    final res = await context.read<AppState>().api.get('/price-list', query: {'ledger_id': partyLedgerId});
-    if (mounted) setState(() => partyPrices = List<dynamic>.from(res['price_list'] ?? []));
   }
 
   void _addLineItemDialog() {
@@ -417,13 +424,16 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
   Future<void> _save() async {
     if (partyLedgerId == null) return;
     setState(() => saving = true);
-    final api = context.read<AppState>().api;
+    final app = context.read<AppState>();
+    final partyObj = ledgers.firstWhere((l) => l['id'] == partyLedgerId, orElse: () => {'name': 'Party'});
+    final amt = double.tryParse(amountCtrl.text) ?? 0;
+
     final body = {
       'type': voucherType,
       'voucher_date': voucherDate.toIso8601String(),
       'party_ledger_id': partyLedgerId,
       'voucher_ledger_id': counterLedgerId,
-      'amount_currency1': double.tryParse(amountCtrl.text) ?? 0,
+      'amount_currency1': amt,
       'narration': narrationCtrl.text.trim(),
       'items': lineItems,
       if (noteCtrl.text.trim().isNotEmpty) 'note': noteCtrl.text.trim(),
@@ -438,23 +448,25 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
       if (scannedBarcodeIds.isNotEmpty) 'barcoded_item_ids': scannedBarcodeIds,
     };
 
-    try {
-      Map<String, dynamic> res;
-      if (widget.existing == null) {
-        res = await api.post('/vouchers', body);
-      } else {
-        res = await api.put('/vouchers/${widget.existing!['id']}', body);
-      }
-      final vId = res['voucher']?['id'];
-      if (pendingAttachment != null && vId != null) {
-        await api.uploadFile('/vouchers/$vId/attachments', 'file', pendingAttachment!);
-      }
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => saving = false);
+    final localRecord = Map<String, dynamic>.from(body)
+      ..['voucher_number'] = widget.existing?['voucher_number'] ?? 'LOCAL-${DateTime.now().millisecondsSinceEpoch % 10000}'
+      ..['party_ledger'] = partyObj
+      ..['is_freeze'] = widget.existing?['is_freeze'] ?? false;
+
+    final savedId = await app.saveEntityLocalFirst(
+      entity: 'voucher',
+      existingId: widget.existing?['id'],
+      record: localRecord,
+      pushPayload: body,
+    );
+
+    if (pendingAttachment != null && savedId > 0) {
+      try {
+        await app.api.uploadFile('/vouchers/$savedId/attachments', 'file', pendingAttachment!);
+      } catch (_) {}
     }
+
+    if (mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -463,7 +475,7 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
     return Scaffold(
       appBar: LegacyAppBar(
         title: '$voucherType Voucher',
-        subtitle: widget.existing == null ? 'New Entry' : 'Edit #${widget.existing!['voucher_number']}',
+        subtitle: widget.existing == null ? 'New Entry (Instant Save)' : 'Edit #${widget.existing!['voucher_number']}',
         actions: [
           IconButton(
             icon: const Icon(Icons.qr_code_scanner),
@@ -531,9 +543,10 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                   value: ledgers.any((l) => l['id'] == partyLedgerId) ? partyLedgerId : null,
                   decoration: const InputDecoration(labelText: 'Party / Account *'),
                   items: ledgers.map((l) => DropdownMenuItem<int>(value: l['id'], child: Text(l['name'].toString()))).toList(),
-                  onChanged: (v) {
+                  onChanged: (v) async {
                     setState(() => partyLedgerId = v);
-                    _loadPartyPrices();
+                    final pAll = await app.local.getEntities(app.api.companyId!, 'price_list');
+                    if (mounted) setState(() => partyPrices = pAll.where((p) => p['ledger_id'] == v).toList());
                   },
                 ),
                 const SizedBox(height: 10),
@@ -614,11 +627,6 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                     ),
                   ],
                 ),
-                if (pendingAttachment != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('Ready to upload to Google Drive: ${pendingAttachment!.path.split(Platform.pathSeparator).last}', style: const TextStyle(color: Colors.green)),
-                  ),
                 const SizedBox(height: 18),
                 SizedBox(
                   height: 46,

@@ -12,23 +12,22 @@ class BoxesScreen extends StatefulWidget {
 
 class _BoxesScreenState extends State<BoxesScreen> {
   List<dynamic> boxes = [];
-  bool loading = true;
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    final res = await context.read<AppState>().api.get('/boxes');
-    if (mounted) {
-      setState(() {
-        boxes = List<dynamic>.from(res['boxes'] ?? []);
-        loading = false;
-      });
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final list = await app.local.getEntities(app.api.companyId!, 'box');
+    if (mounted) setState(() => boxes = list);
   }
 
   void _openDialog([Map<String, dynamic>? b]) {
@@ -58,13 +57,14 @@ class _BoxesScreenState extends State<BoxesScreen> {
                 'gross_wt': double.tryParse(wtCtrl.text) ?? 0,
                 'details': detailsCtrl.text.trim(),
               };
-              if (b == null) {
-                await context.read<AppState>().api.post('/boxes', body);
-              } else {
-                await context.read<AppState>().api.put('/boxes/${b['id']}', body);
-              }
+              await context.read<AppState>().saveEntityLocalFirst(
+                entity: 'box',
+                existingId: b?['id'],
+                record: Map<String, dynamic>.from(body),
+                pushPayload: body,
+              );
               if (mounted) Navigator.pop(context);
-              _load();
+              _loadLocal();
             },
             child: const Text('SAVE'),
           ),
@@ -87,25 +87,23 @@ class _BoxesScreenState extends State<BoxesScreen> {
             child: Text('Total Gross Weight: ${totalWt.toStringAsFixed(3)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: boxes.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final b = Map<String, dynamic>.from(boxes[i]);
-                      return ListTile(
-                        title: Text(b['box_name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(b['details']?.toString() ?? ''),
-                        trailing: Text('${b['gross_wt']} gm', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
-                        onTap: () => _openDialog(b),
-                        onLongPress: () async {
-                          await context.read<AppState>().api.delete('/boxes/${b['id']}');
-                          _load();
-                        },
-                      );
-                    },
-                  ),
+            child: ListView.separated(
+              itemCount: boxes.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final b = Map<String, dynamic>.from(boxes[i]);
+                return ListTile(
+                  title: Text(b['box_name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(b['details']?.toString() ?? ''),
+                  trailing: Text('${b['gross_wt']} gm', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
+                  onTap: () => _openDialog(b),
+                  onLongPress: () async {
+                    await context.read<AppState>().deleteEntityLocalFirst(entity: 'box', id: b['id']);
+                    _loadLocal();
+                  },
+                );
+              },
+            ),
           ),
         ],
       ),

@@ -14,29 +14,35 @@ class AccountGroupsScreen extends StatefulWidget {
 }
 
 class _AccountGroupsScreenState extends State<AccountGroupsScreen> {
-  List<dynamic> groups = [];
-  bool loading = true;
+  List<dynamic> allGroups = [];
   String search = '';
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    try {
-      final res = await context.read<AppState>().api.get('/ledgers', query: {'is_group': 'true', 'search': search});
-      groups = List<dynamic>.from(res['ledgers'] ?? []);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'ledger');
+    final list = all.where((l) => l['is_group'] == true).toList()
+      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
+    if (mounted) setState(() => allGroups = list);
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final groups = search.trim().isEmpty
+        ? allGroups
+        : allGroups.where((g) => (g['name'] ?? '').toString().toLowerCase().contains(search.trim().toLowerCase())).toList();
+
     return Scaffold(
       appBar: LegacyAppBar(
         title: (app.activeCompany?['name'] ?? '').toString(),
@@ -55,44 +61,39 @@ class _AccountGroupsScreenState extends State<AccountGroupsScreen> {
             padding: const EdgeInsets.all(8),
             child: TextField(
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search Account Group...'),
-              onChanged: (v) {
-                search = v;
-                _load();
-              },
+              onChanged: (v) => setState(() => search = v),
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: groups.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final g = Map<String, dynamic>.from(groups[i]);
-                      return ListTile(
-                        title: Text((g['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(g['is_system'] == true ? 'System Group' : 'Account Group'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => LedgerListScreen(groupId: g['id'], groupName: g['name']?.toString())),
-                        ).then((_) => _load()),
-                        onLongPress: g['is_system'] == true
-                            ? null
-                            : () async {
-                                await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditLedgerScreen(isGroup: true, ledger: g)));
-                                _load();
-                              },
-                      );
-                    },
-                  ),
+            child: ListView.separated(
+              itemCount: groups.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final g = Map<String, dynamic>.from(groups[i]);
+                return ListTile(
+                  title: Text((g['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(g['is_system'] == true ? 'System Group' : 'Account Group'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => LedgerListScreen(groupId: g['id'], groupName: g['name']?.toString())),
+                  ).then((_) => _loadLocal()),
+                  onLongPress: g['is_system'] == true
+                      ? null
+                      : () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditLedgerScreen(isGroup: true, ledger: g)));
+                          _loadLocal();
+                        },
+                );
+              },
+            ),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () async {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEditLedgerScreen(isGroup: true)));
-          _load();
+          _loadLocal();
         },
         child: const Icon(Icons.add),
       ),
@@ -110,28 +111,30 @@ class LedgerListScreen extends StatefulWidget {
 }
 
 class _LedgerListScreenState extends State<LedgerListScreen> {
-  List<dynamic> ledgers = [];
-  bool loading = true;
+  List<dynamic> allLedgers = [];
   String search = '';
+  int _rev = -1;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rev = context.watch<AppState>().dataRevision;
+    if (rev != _rev) {
+      _rev = rev;
+      _loadLocal();
+    }
   }
 
-  Future<void> _load() async {
-    setState(() => loading = true);
-    try {
-      final res = await context.read<AppState>().api.get('/ledgers', query: {
-        'is_group': 'false',
-        if (widget.groupId != null) 'under_id': widget.groupId,
-        'search': search,
-      });
-      ledgers = List<dynamic>.from(res['ledgers'] ?? []);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+  Future<void> _loadLocal() async {
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'ledger');
+    final list = all.where((l) {
+      if (l['is_group'] == true) return false;
+      if (widget.groupId != null && l['under_id'] != widget.groupId) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
+    if (mounted) setState(() => allLedgers = list);
   }
 
   void _openContext(Map<String, dynamic> ledger) {
@@ -157,7 +160,7 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => AddEditVoucherScreen(initialType: vType, initialParty: ledger)),
-                  ).then((_) => _load());
+                  ).then((_) => _loadLocal());
                 },
               ),
             ListTile(
@@ -174,7 +177,7 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
               onTap: () async {
                 Navigator.pop(context);
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => AddEditLedgerScreen(isGroup: false, ledger: ledger)));
-                _load();
+                _loadLocal();
               },
             ),
             if (ledger['is_system'] != true)
@@ -183,8 +186,8 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
                 title: const Text('Delete Account', style: TextStyle(color: Colors.red)),
                 onTap: () async {
                   Navigator.pop(context);
-                  await context.read<AppState>().api.delete('/ledgers/${ledger['id']}');
-                  _load();
+                  await context.read<AppState>().deleteEntityLocalFirst(entity: 'ledger', id: ledger['id']);
+                  _loadLocal();
                 },
               ),
           ],
@@ -196,6 +199,10 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final ledgers = search.trim().isEmpty
+        ? allLedgers
+        : allLedgers.where((l) => (l['name'] ?? '').toString().toLowerCase().contains(search.trim().toLowerCase())).toList();
+
     return Scaffold(
       appBar: LegacyAppBar(
         title: (app.activeCompany?['name'] ?? '').toString(),
@@ -207,36 +214,31 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
             padding: const EdgeInsets.all(8),
             child: TextField(
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search Ledger...'),
-              onChanged: (v) {
-                search = v;
-                _load();
-              },
+              onChanged: (v) => setState(() => search = v),
             ),
           ),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: ledgers.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final l = Map<String, dynamic>.from(ledgers[i]);
-                      final bal = (l['current_balance_currency1'] ?? 0) as num;
-                      return ListTile(
-                        title: Text((l['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('${l['city'] ?? ''} ${l['primary_mobile_no'] ?? ''}'.trim()),
-                        trailing: Text(
-                          app.formatAmount(bal, withDrCr: true),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: bal < 0 ? AppTheme.debitRed : AppTheme.creditGreen,
-                          ),
-                        ),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LedgerStatementScreen(ledger: l))).then((_) => _load()),
-                        onLongPress: () => _openContext(l),
-                      );
-                    },
+            child: ListView.separated(
+              itemCount: ledgers.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final l = Map<String, dynamic>.from(ledgers[i]);
+                final bal = (l['current_balance_currency1'] ?? 0) as num;
+                return ListTile(
+                  title: Text((l['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${l['city'] ?? ''} ${l['primary_mobile_no'] ?? ''}'.trim()),
+                  trailing: Text(
+                    app.formatAmount(bal, withDrCr: true),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: bal < 0 ? AppTheme.debitRed : AppTheme.creditGreen,
+                    ),
                   ),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LedgerStatementScreen(ledger: l))).then((_) => _loadLocal()),
+                  onLongPress: () => _openContext(l),
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -246,7 +248,7 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
             context,
             MaterialPageRoute(builder: (_) => AddEditLedgerScreen(isGroup: false, initialGroupId: widget.groupId)),
           );
-          _load();
+          _loadLocal();
         },
         child: const Icon(Icons.add),
       ),
@@ -305,10 +307,12 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
   }
 
   Future<void> _loadGroups() async {
-    final res = await context.read<AppState>().api.get('/ledgers', query: {'is_group': 'true'});
+    final app = context.read<AppState>();
+    final all = await app.local.getEntities(app.api.companyId!, 'ledger');
+    final list = all.where((l) => l['is_group'] == true).toList();
     if (mounted) {
       setState(() {
-        groups = List<dynamic>.from(res['ledgers'] ?? []);
+        groups = list;
         underId ??= groups.isNotEmpty ? groups.first['id'] : null;
       });
     }
@@ -317,7 +321,9 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
   Future<void> _save() async {
     if (nameCtrl.text.trim().isEmpty) return;
     setState(() => saving = true);
-    final api = context.read<AppState>().api;
+    final app = context.read<AppState>();
+    final openRaw = double.tryParse(openBal1Ctrl.text) ?? 0;
+    final signedOpen = accountType == 'Debit' ? -openRaw.abs() : openRaw.abs();
     final body = {
       'name': nameCtrl.text.trim(),
       'is_group': widget.isGroup,
@@ -330,21 +336,21 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
       'gstin_no': gstinCtrl.text.trim(),
       'credit_period': creditPeriodCtrl.text.trim(),
       'credit_limit_level1': double.tryParse(creditLimit1Ctrl.text) ?? 0,
-      'opening_balance_currency1': double.tryParse(openBal1Ctrl.text) ?? 0,
+      'opening_balance_currency1': openRaw,
       'account_type': accountType,
     };
-    try {
-      if (widget.ledger == null) {
-        await api.post('/ledgers', body);
-      } else {
-        await api.put('/ledgers/${widget.ledger!['id']}', body);
-      }
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
+    final localRecord = Map<String, dynamic>.from(body)
+      ..['opening_balance_currency1'] = signedOpen
+      ..['current_balance_currency1'] = widget.ledger?['current_balance_currency1'] ?? signedOpen
+      ..['is_system'] = widget.ledger?['is_system'] ?? false;
+
+    await app.saveEntityLocalFirst(
+      entity: 'ledger',
+      existingId: widget.ledger?['id'],
+      record: localRecord,
+      pushPayload: body,
+    );
+    if (mounted) Navigator.pop(context, true);
   }
 
   @override
