@@ -27,8 +27,10 @@ class _StockGroupsScreenState extends State<StockGroupsScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'item');
-    final list = all.where((i) => i['is_group'] == true).toList()
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'item');
+    final list = all.where((i) => toBool(i['is_group'])).toList()
       ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
     if (mounted) setState(() => groups = list);
   }
@@ -111,10 +113,12 @@ class _ItemsListScreenState extends State<ItemsListScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'item');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'item');
     final list = all.where((i) {
-      if (i['is_group'] == true) return false;
-      if (widget.groupId != null && i['under_id'] != widget.groupId) return false;
+      if (toBool(i['is_group'])) return false;
+      if (widget.groupId != null && toIntOrNull(i['under_id']) != widget.groupId) return false;
       return true;
     }).toList()
       ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
@@ -227,8 +231,10 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
 
   Future<void> _loadGroups() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'item');
-    if (mounted) setState(() => groups = all.where((i) => i['is_group'] == true).toList());
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'item');
+    if (mounted) setState(() => groups = all.where((i) => toBool(i['is_group'])).toList());
   }
 
   Future<void> _save() async {
@@ -349,7 +355,9 @@ class _UnitsListScreenState extends State<UnitsListScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final list = await app.local.getEntities(app.api.companyId!, 'unit');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final list = await app.local.getEntities(cid, 'unit');
     if (mounted) setState(() => units = list);
   }
 
@@ -444,13 +452,14 @@ class _PartyPriceListScreenState extends State<PartyPriceListScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final cid = app.api.companyId!;
+    final cid = app.api.companyId;
+    if (cid == null) return;
     final pAll = await app.local.getEntities(cid, 'price_list');
     final iAll = await app.local.getEntities(cid, 'item');
     if (mounted) {
       setState(() {
-        prices = pAll.where((p) => p['ledger_id'] == widget.ledger['id']).toList();
-        items = iAll.where((i) => i['is_group'] != true).toList();
+        prices = pAll.where((p) => toIntOrNull(p['ledger_id']) == toIntOrNull(widget.ledger['id'])).toList();
+        items = iAll.where((i) => !toBool(i['is_group'])).toList();
       });
     }
   }

@@ -45,7 +45,9 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final list = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final list = await app.local.getEntities(cid, 'voucher');
     list.sort((a, b) => (b['voucher_date'] ?? '').toString().compareTo((a['voucher_date'] ?? '').toString()));
     if (mounted) setState(() => allVouchers = list);
   }
@@ -335,21 +337,23 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
   }
 
   Future<void> _bootstrapLocal() async {
-    final app = context.read<AppState>();
-    final cid = app.api.companyId!;
-    final lAll = await app.local.getEntities(cid, 'ledger');
-    final iAll = await app.local.getEntities(cid, 'item');
-    final bAll = await app.local.getEntities(cid, 'box');
-    final pAll = await app.local.getEntities(cid, 'price_list');
+    try {
+      final app = context.read<AppState>();
+      final cid = app.api.companyId;
+      if (cid == null) return;
+      final lAll = await app.local.getEntities(cid, 'ledger');
+      final iAll = await app.local.getEntities(cid, 'item');
+      final bAll = await app.local.getEntities(cid, 'box');
+      final pAll = await app.local.getEntities(cid, 'price_list');
 
-    if (mounted) {
+      if (!mounted) return;
       setState(() {
-        ledgers = lAll.where((l) => l['is_group'] != true).toList();
-        itemsMaster = iAll.where((i) => i['is_group'] != true).toList();
+        ledgers = lAll.where((l) => !toBool(l['is_group'])).toList();
+        itemsMaster = iAll.where((i) => !toBool(i['is_group'])).toList();
         boxes = bAll;
         if (partyLedgerId == null) {
-          final nonSys = ledgers.where((l) => l['is_system'] != true).toList();
-          partyLedgerId = nonSys.isNotEmpty ? nonSys.first['id'] : (ledgers.isNotEmpty ? ledgers.first['id'] : null);
+          final nonSys = ledgers.where((l) => !toBool(l['is_system'])).toList();
+          partyLedgerId = toIntOrNull(nonSys.isNotEmpty ? nonSys.first['id'] : (ledgers.isNotEmpty ? ledgers.first['id'] : null));
         }
         if (counterLedgerId == null && ledgers.isNotEmpty) {
           final target = switch (voucherType) {
@@ -360,11 +364,13 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
             _ => 'Cash',
           };
           final match = ledgers.firstWhere((l) => l['name'] == target, orElse: () => ledgers.first);
-          counterLedgerId = match['id'];
+          counterLedgerId = toIntOrNull(match['id']);
         }
-        partyPrices = pAll.where((p) => p['ledger_id'] == partyLedgerId).toList();
-        loading = false;
+        partyPrices = pAll.where((p) => toIntOrNull(p['ledger_id']) == partyLedgerId).toList();
       });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -587,8 +593,10 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                   items: ledgers.map((l) => DropdownMenuItem<int>(value: l['id'], child: Text(l['name'].toString()))).toList(),
                   onChanged: (v) async {
                     setState(() => partyLedgerId = v);
-                    final pAll = await app.local.getEntities(app.api.companyId!, 'price_list');
-                    if (mounted) setState(() => partyPrices = pAll.where((p) => p['ledger_id'] == v).toList());
+                    final cid = app.api.companyId;
+                    if (cid == null) return;
+                    final pAll = await app.local.getEntities(cid, 'price_list');
+                    if (mounted) setState(() => partyPrices = pAll.where((p) => toIntOrNull(p['ledger_id']) == v).toList());
                   },
                 ),
                 const SizedBox(height: 10),

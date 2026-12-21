@@ -45,11 +45,23 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
 
+    final cachedCompany = prefs.getString('active_company_json');
+    if (cachedCompany != null && cachedCompany.isNotEmpty) {
+      try {
+        activeCompany = Map<String, dynamic>.from(jsonDecode(cachedCompany));
+        api.companyId = toIntOrNull(activeCompany?['id']);
+      } catch (_) {}
+    }
+
     if (token != null && token.isNotEmpty) {
       api.token = token;
+      await _loadConfigFromLocal();
       startAutoSyncLoop();
-      // Non-blocking background user refresh (instant app startup)
+      // Non-blocking background user refresh + server pre-warm
       unawaited(_refreshUserInBackground());
+    } else {
+      // Pre-warm cloud server silently while on LoginScreen
+      unawaited(api.get('/health').then((_) {}, onError: (_) {}));
     }
     pendingSyncCount = await local.queuedCount();
     initialized = true;
@@ -153,12 +165,18 @@ class AppState extends ChangeNotifier {
     await _secure.delete(key: 'auth_token');
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('cached_user');
+    await prefs.remove('active_company_json');
     notifyListeners();
   }
 
   Future<void> selectCompany(Map<String, dynamic> company) async {
     activeCompany = company;
     api.companyId = toIntOrNull(company['id']);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('active_company_json', jsonEncode(company));
+    if (api.companyId != null) {
+      await local.ensureDefaultCompanyBootstrap(api.companyId!);
+    }
     await _loadConfigFromLocal();
     lastLocalBackupPath = await local.getMeta('last_backup_path_${api.companyId}');
     pendingSyncCount = await local.queuedCount(api.companyId);
@@ -252,12 +270,24 @@ class AppState extends ChangeNotifier {
     await local.setMeta(key, jsonEncode(remaining));
   }
 
+  Future<void> _writeLocalBackupQuietly(int companyId) async {
+    if (activeCompany == null) return;
+    try {
+      lastLocalBackupPath = await local.writeLocalBackupSnapshot(companyId, activeCompany!);
+    } catch (_) {}
+  }
+
   Future<void> syncNow({bool forceSnapshot = false}) async {
     if (isSyncing || api.token == null || api.companyId == null) return;
     final companyId = api.companyId!;
+    final prevStatus = syncStatusText;
+    final prevPending = pendingSyncCount;
     isSyncing = true;
-    syncStatusText = 'Syncing...';
-    notifyListeners();
+    var didChangeData = false;
+    if (forceSnapshot || prevPending > 0) {
+      syncStatusText = 'Syncing...';
+      notifyListeners();
+    }
 
     try {
       var didMutateServer = false;
@@ -309,13 +339,15 @@ class AppState extends ChangeNotifier {
       if (queuedAfterPush > 0) {
         pendingSyncCount = queuedAfterPush;
         syncStatusText = 'Syncing ($queuedAfterPush pending)...';
+        didChangeData = true;
         return;
       }
 
       // 2. Pull fresh cloud state (lightweight delta check unless first sync or forced)
       final existingLedgers = await local.getEntities(companyId, 'ledger');
       final lastServerTime = await local.getMeta('last_server_time_$companyId');
-      final query = (!forceSnapshot && !didMutateServer && existingLedgers.isNotEmpty && lastServerTime != null)
+      final hasRealServerData = existingLedgers.any((l) => (toIntOrNull(l['id']) ?? -1) > 0);
+      final query = (!forceSnapshot && !didMutateServer && hasRealServerData && lastServerTime != null)
           ? {'since': lastServerTime}
           : null;
 
@@ -328,10 +360,9 @@ class AppState extends ChangeNotifier {
         }
         await local.restoreSnapshotToLocal(companyId, boot);
         await _loadConfigFromLocal();
-        if (activeCompany != null) {
-          lastLocalBackupPath = await local.writeLocalBackupSnapshot(companyId, activeCompany!);
-        }
+        unawaited(_writeLocalBackupQuietly(companyId));
         _dataRevision++;
+        didChangeData = true;
       }
 
       if (boot['server_time'] != null) {
@@ -353,11 +384,13 @@ class AppState extends ChangeNotifier {
       syncStatusText = pendingSyncCount > 0 ? 'Offline • $pendingSyncCount queued' : 'Offline • Local Mode';
     } finally {
       isSyncing = false;
-      notifyListeners();
+      if (didChangeData || syncStatusText != prevStatus || pendingSyncCount != prevPending) {
+        notifyListeners();
+      }
     }
   }
 
-  /// Instant local write + local balance/stock math + local backup + queue for 10s cloud sync
+  /// Instant local write + local balance/stock math + async local backup + queue for 10s cloud sync
   Future<int> saveEntityLocalFirst({
     required String entity,
     int? existingId,
@@ -379,12 +412,10 @@ class AppState extends ChangeNotifier {
     if (entity == 'voucher' || entity == 'ledger' || entity == 'item') {
       await local.recalculateLocalBalancesAndStock(companyId);
     }
-    if (activeCompany != null) {
-      lastLocalBackupPath = await local.writeLocalBackupSnapshot(companyId, activeCompany!);
-    }
     pendingSyncCount = await local.queuedCount(companyId);
     _dataRevision++;
     notifyListeners();
+    unawaited(_writeLocalBackupQuietly(companyId));
     unawaited(syncNow());
     return id;
   }
@@ -406,12 +437,10 @@ class AppState extends ChangeNotifier {
     if (entity == 'voucher' || entity == 'ledger' || entity == 'item') {
       await local.recalculateLocalBalancesAndStock(companyId);
     }
-    if (activeCompany != null) {
-      lastLocalBackupPath = await local.writeLocalBackupSnapshot(companyId, activeCompany!);
-    }
     pendingSyncCount = await local.queuedCount(companyId);
     _dataRevision++;
     notifyListeners();
+    unawaited(_writeLocalBackupQuietly(companyId));
     unawaited(syncNow());
   }
 

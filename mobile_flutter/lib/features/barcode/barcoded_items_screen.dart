@@ -43,7 +43,9 @@ class _BarcodedItemsBookScreenState extends State<BarcodedItemsBookScreen> with 
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final list = await app.local.getEntities(app.api.companyId!, 'barcoded_item');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final list = await app.local.getEntities(cid, 'barcoded_item');
     if (mounted) setState(() => items = list);
   }
 
@@ -242,7 +244,9 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
     if (handled) return;
     handled = true;
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'barcoded_item');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'barcoded_item');
     final match = all.where((e) => (e['product_code'] ?? '').toString().toLowerCase() == code.toLowerCase()).toList();
     if (match.isNotEmpty) {
       if (mounted) Navigator.pop(context, Map<String, dynamic>.from(match.first));

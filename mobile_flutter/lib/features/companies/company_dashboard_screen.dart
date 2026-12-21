@@ -208,7 +208,16 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
           ),
           Expanded(
             child: loading && filtered.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(),
+                        SizedBox(height: 12),
+                        Text('Loading companies from cloud...'),
+                      ],
+                    ),
+                  )
                 : error != null && filtered.isEmpty
                     ? Center(
                         child: Column(

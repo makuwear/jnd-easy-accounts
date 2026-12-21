@@ -27,7 +27,9 @@ class _BoxesScreenState extends State<BoxesScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final list = await app.local.getEntities(app.api.companyId!, 'box');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final list = await app.local.getEntities(cid, 'box');
     if (mounted) setState(() => boxes = list);
   }
 

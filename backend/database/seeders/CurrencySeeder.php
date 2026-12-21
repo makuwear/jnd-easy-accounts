@@ -166,17 +166,25 @@ class CurrencySeeder extends Seeder
             ['ZWL', 'Zimbabwean Dollar', 'Z$', 'Zimbabwe', 2],
         ];
 
-        foreach ($currencies as [$code, $name, $symbol, $country, $precision]) {
-            Currency::updateOrCreate(
-                ['code' => $code],
-                [
-                    'name' => $name,
-                    'symbol' => $symbol,
-                    'country' => $country,
-                    'decimal_precision' => $precision,
-                    'is_active' => true,
-                ]
-            );
+        if (Currency::count() >= count($currencies)) {
+            return;
         }
+
+        $now = now();
+        $rows = [];
+        foreach ($currencies as [$code, $name, $symbol, $country, $precision]) {
+            $rows[] = [
+                'code' => $code,
+                'name' => $name,
+                'symbol' => $symbol,
+                'country' => $country,
+                'decimal_precision' => $precision,
+                'is_active' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        Currency::upsert($rows, ['code'], ['name', 'symbol', 'country', 'decimal_precision', 'is_active', 'updated_at']);
     }
 }

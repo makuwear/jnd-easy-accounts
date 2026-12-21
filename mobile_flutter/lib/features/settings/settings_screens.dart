@@ -248,7 +248,9 @@ class _TodosScreenState extends State<TodosScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final list = await app.local.getEntities(app.api.companyId!, 'todo');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final list = await app.local.getEntities(cid, 'todo');
     if (mounted) setState(() => todos = list);
   }
 

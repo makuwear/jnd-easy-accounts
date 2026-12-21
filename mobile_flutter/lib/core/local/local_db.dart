@@ -248,23 +248,74 @@ class LocalDb {
       }
     }
 
-    for (final l in ledgers) {
-      final lid = toIntOrNull(l['id']);
-      if (lid == null) continue;
-      final open = toDouble(l['opening_balance_currency1']);
-      l['current_balance_currency1'] = open + (ledgerDelta[lid] ?? 0.0);
-      await upsertEntity(companyId, 'ledger', lid, l);
-    }
+    final d = await db;
+    await d.transaction((txn) async {
+      final batch = txn.batch();
+      for (final l in ledgers) {
+        final lid = toIntOrNull(l['id']);
+        if (lid == null) continue;
+        final open = toDouble(l['opening_balance_currency1']);
+        l['current_balance_currency1'] = open + (ledgerDelta[lid] ?? 0.0);
+        batch.insert(
+          'entities',
+          {'company_id': companyId, 'entity_type': 'ledger', 'id': lid, 'json_data': jsonEncode(l)},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
 
-    for (final it in items) {
-      final iid = toIntOrNull(it['id']);
-      if (iid == null || toBool(it['is_group'])) continue;
-      final openG = toDouble(it['gross_opening_stock']);
-      final openN = toDouble(it['nett_opening_stock']);
-      it['gross_quantity'] = openG + (itemGrossDelta[iid] ?? 0.0);
-      it['nett_quantity'] = openN + (itemNettDelta[iid] ?? 0.0);
-      await upsertEntity(companyId, 'item', iid, it);
-    }
+      for (final it in items) {
+        final iid = toIntOrNull(it['id']);
+        if (iid == null || toBool(it['is_group'])) continue;
+        final openG = toDouble(it['gross_opening_stock']);
+        final openN = toDouble(it['nett_opening_stock']);
+        it['gross_quantity'] = openG + (itemGrossDelta[iid] ?? 0.0);
+        it['nett_quantity'] = openN + (itemNettDelta[iid] ?? 0.0);
+        batch.insert(
+          'entities',
+          {'company_id': companyId, 'entity_type': 'item', 'id': iid, 'json_data': jsonEncode(it)},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> ensureDefaultCompanyBootstrap(int companyId) async {
+    final ledgers = await getEntities(companyId, 'ledger');
+    if (ledgers.isNotEmpty) return;
+
+    final d = await db;
+    await d.transaction((txn) async {
+      final batch = txn.batch();
+      final sysLedgers = [
+        {'id': -900001, 'company_id': companyId, 'name': 'Default', 'under_id': 0, 'is_group': true, 'is_ledger': false, 'is_system': true, 'account_type': '', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+        {'id': -900002, 'company_id': companyId, 'name': 'Sales', 'under_id': -900001, 'is_group': false, 'is_ledger': true, 'is_system': true, 'account_type': 'Credit', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+        {'id': -900003, 'company_id': companyId, 'name': 'Purchase', 'under_id': -900001, 'is_group': false, 'is_ledger': true, 'is_system': true, 'account_type': 'Debit', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+        {'id': -900004, 'company_id': companyId, 'name': 'Cash', 'under_id': -900001, 'is_group': false, 'is_ledger': true, 'is_system': true, 'account_type': 'Credit', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+        {'id': -900005, 'company_id': companyId, 'name': 'Bank', 'under_id': -900001, 'is_group': false, 'is_ledger': true, 'is_system': true, 'account_type': 'Debit', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+        {'id': -900006, 'company_id': companyId, 'name': 'Purchase Return', 'under_id': -900001, 'is_group': false, 'is_ledger': true, 'is_system': true, 'account_type': 'Credit', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+        {'id': -900007, 'company_id': companyId, 'name': 'Sale Return', 'under_id': -900001, 'is_group': false, 'is_ledger': true, 'is_system': true, 'account_type': 'Debit', 'opening_balance_currency1': 0.0, 'current_balance_currency1': 0.0},
+      ];
+      for (final l in sysLedgers) {
+        batch.insert(
+          'entities',
+          {'company_id': companyId, 'entity_type': 'ledger', 'id': l['id'], 'json_data': jsonEncode(l)},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      final units = [
+        {'id': -900101, 'company_id': companyId, 'name': 'Gram', 'short_name': 'gm', 'unit_precision': 3},
+        {'id': -900102, 'company_id': companyId, 'name': 'Piece', 'short_name': 'pcs', 'unit_precision': 0},
+      ];
+      for (final u in units) {
+        batch.insert(
+          'entities',
+          {'company_id': companyId, 'entity_type': 'unit', 'id': u['id'], 'json_data': jsonEncode(u)},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> replaceIdReferences(int companyId, String entityType, int oldId, int newId) async {
@@ -371,17 +422,36 @@ class LocalDb {
   }
 
   Future<void> restoreSnapshotToLocal(int companyId, Map<String, dynamic> snapshot) async {
-    await replaceEntities(companyId, 'configuration', snapshot['configurations'] as List? ?? []);
-    await replaceEntities(companyId, 'ledger', snapshot['ledgers'] as List? ?? []);
-    await replaceEntities(companyId, 'unit', snapshot['units'] as List? ?? []);
-    await replaceEntities(companyId, 'item', snapshot['items'] as List? ?? []);
-    await replaceEntities(companyId, 'price_list', snapshot['price_list'] as List? ?? []);
-    await replaceEntities(companyId, 'box', snapshot['boxes'] as List? ?? []);
-    await replaceEntities(companyId, 'barcoded_item', snapshot['barcoded_items'] as List? ?? []);
-    await replaceEntities(companyId, 'order', snapshot['orders'] as List? ?? []);
-    await replaceEntities(companyId, 'todo', snapshot['todos'] as List? ?? []);
-    await replaceEntities(companyId, 'voucher', snapshot['vouchers'] as List? ?? []);
-    await replaceEntities(companyId, 'bhav', snapshot['bhav_entries'] as List? ?? []);
-    await setMeta('last_sync_at_$companyId', DateTime.now().toIso8601String());
+    final d = await db;
+    final sections = <String, List<dynamic>>{
+      'configuration': snapshot['configurations'] as List? ?? [],
+      'ledger': snapshot['ledgers'] as List? ?? [],
+      'unit': snapshot['units'] as List? ?? [],
+      'item': snapshot['items'] as List? ?? [],
+      'price_list': snapshot['price_list'] as List? ?? [],
+      'box': snapshot['boxes'] as List? ?? [],
+      'barcoded_item': snapshot['barcoded_items'] as List? ?? [],
+      'order': snapshot['orders'] as List? ?? [],
+      'todo': snapshot['todos'] as List? ?? [],
+      'voucher': snapshot['vouchers'] as List? ?? [],
+      'bhav': snapshot['bhav_entries'] as List? ?? [],
+    };
+    await d.transaction((txn) async {
+      final batch = txn.batch();
+      for (final entry in sections.entries) {
+        batch.delete('entities', where: 'company_id = ? AND entity_type = ?', whereArgs: [companyId, entry.key]);
+        for (final item in entry.value) {
+          final map = Map<String, dynamic>.from(item as Map);
+          final idVal = int.tryParse((map['id'] ?? '').toString()) ?? map.hashCode;
+          batch.insert(
+            'entities',
+            {'company_id': companyId, 'entity_type': entry.key, 'id': idVal, 'json_data': jsonEncode(map)},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      }
+      batch.insert('meta', {'key': 'last_sync_at_$companyId', 'value': DateTime.now().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await batch.commit(noResult: true);
+    });
   }
 }

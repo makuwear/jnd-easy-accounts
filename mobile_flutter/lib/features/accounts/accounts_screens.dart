@@ -32,8 +32,10 @@ class _AccountGroupsScreenState extends State<AccountGroupsScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'ledger');
-    final list = all.where((l) => l['is_group'] == true).toList()
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'ledger');
+    final list = all.where((l) => toBool(l['is_group'])).toList()
       ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
     if (mounted) setState(() => allGroups = list);
   }
@@ -129,10 +131,12 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'ledger');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'ledger');
     final list = all.where((l) {
-      if (l['is_group'] == true) return false;
-      if (widget.groupId != null && l['under_id'] != widget.groupId) return false;
+      if (toBool(l['is_group'])) return false;
+      if (widget.groupId != null && toIntOrNull(l['under_id']) != widget.groupId) return false;
       return true;
     }).toList()
       ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
@@ -318,12 +322,14 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
 
   Future<void> _loadGroups() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'ledger');
-    final list = all.where((l) => l['is_group'] == true).toList();
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'ledger');
+    final list = all.where((l) => toBool(l['is_group'])).toList();
     if (mounted) {
       setState(() {
         groups = list;
-        underId ??= groups.isNotEmpty ? groups.first['id'] : null;
+        underId ??= groups.isNotEmpty ? toIntOrNull(groups.first['id']) : null;
       });
     }
   }

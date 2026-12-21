@@ -82,7 +82,9 @@ class _DaySummaryScreenState extends State<DaySummaryScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'voucher');
     final filtered = all.where((v) {
       try {
         final dt = DateTime.parse(v['voucher_date'].toString());
@@ -217,7 +219,9 @@ class _BookReportScreenState extends State<BookReportScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'voucher');
     final typeMap = {
       'sales': 'Sales',
       'purchase': 'Purchase',
@@ -300,7 +304,9 @@ class _LedgerStatementScreenState extends State<LedgerStatementScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final allVouchers = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final allVouchers = await app.local.getEntities(cid, 'voucher');
     final ledgerId = toIntOrNull(widget.ledger['id']);
     opening = toDouble(widget.ledger['opening_balance_currency1']);
     final matched = allVouchers.where((v) {
@@ -401,7 +407,9 @@ class _StockRegisterScreenState extends State<StockRegisterScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'item');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'item');
     final list = all.where((i) => i['is_group'] != true).toList();
     double g = 0, n = 0, v = 0;
     for (final it in list) {
@@ -476,7 +484,9 @@ class _BhavBookScreenState extends State<BhavBookScreen> {
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final list = await app.local.getEntities(app.api.companyId!, 'bhav');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final list = await app.local.getEntities(cid, 'bhav');
     if (mounted) setState(() => rows = list);
   }
 
@@ -529,7 +539,9 @@ class _GstReportScreenState extends State<GstReportScreen> with SingleTickerProv
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final all = await app.local.getEntities(app.api.companyId!, 'voucher');
+    final cid = app.api.companyId;
+    if (cid == null) return;
+    final all = await app.local.getEntities(cid, 'voucher');
     if (mounted) {
       setState(() {
         cgst = all.where((v) => toDouble(v['cgst_amount']) > 0).toList();

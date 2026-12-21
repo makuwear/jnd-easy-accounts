@@ -13,8 +13,8 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  static const Duration requestTimeout = Duration(seconds: 30);
-  static const Duration transferTimeout = Duration(seconds: 45);
+  static const Duration requestTimeout = Duration(seconds: 65);
+  static const Duration transferTimeout = Duration(seconds: 75);
 
   String baseUrl;
   String? token;
@@ -133,17 +133,27 @@ class ApiClient {
   }
 
   Future<T> _guard<T>(Future<T> Function() fn) async {
-    try {
-      return await fn();
-    } on ApiException {
-      rethrow;
-    } on SocketException {
-      throw ApiException(0, 'No internet connection (Offline Mode)');
-    } on TimeoutException {
-      throw ApiException(408, 'Cloud server is waking up, please wait a moment');
-    } on http.ClientException catch (e) {
-      throw ApiException(0, 'Connection error: ${e.message}');
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await fn();
+      } on ApiException catch (e) {
+        if (attempt == 0 && (e.statusCode == 502 || e.statusCode == 503 || e.statusCode == 504)) {
+          await Future.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        rethrow;
+      } on SocketException {
+        throw ApiException(0, 'No internet connection (Offline Mode)');
+      } on TimeoutException {
+        if (attempt == 0) {
+          continue;
+        }
+        throw ApiException(408, 'Cloud server is waking up, please wait a moment');
+      } on http.ClientException catch (e) {
+        throw ApiException(0, 'Connection error: ${e.message}');
+      }
     }
+    throw ApiException(500, 'Request failed');
   }
 
   Map<String, dynamic> _decode(http.Response res) {

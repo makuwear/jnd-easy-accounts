@@ -8,6 +8,8 @@ fi
 php artisan config:clear
 php artisan migrate --force
 php artisan db:seed --force
+php artisan route:cache
+php artisan view:cache
 
 PORT=${PORT:-10000}
 echo "Starting JND Easy Accounts API & Super Admin on port $PORT..."

@@ -3,7 +3,14 @@ name: Build Android APK & Verify Backend
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'mobile_flutter/**'
+      - '.github/workflows/build-and-check.yml'
   workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -17,14 +24,15 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Flutter pub get & analyze
+      - name: Flutter pub get, analyze & test
         working-directory: mobile_flutter
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
+          flutter test
       - name: Build Release APK
         working-directory: mobile_flutter
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.onrender.com/api/v1
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:

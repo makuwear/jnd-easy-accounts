@@ -43,7 +43,8 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
 
   Future<void> _loadLocal() async {
     final app = context.read<AppState>();
-    final cid = app.api.companyId!;
+    final cid = app.api.companyId;
+    if (cid == null) return;
     final oAll = await app.local.getEntities(cid, 'order');
     final lAll = await app.local.getEntities(cid, 'ledger');
     final iAll = await app.local.getEntities(cid, 'item');
