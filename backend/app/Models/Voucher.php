@@ -10,6 +10,8 @@ class Voucher extends Model
         'company_id', 'type', 'voucher_number', 'voucher_date',
         'amount_currency1', 'amount_currency2', 'amount_currency3',
         'taxable_amount', 'cgst_amount', 'sgst_amount', 'igst_amount',
+        'tax_mode', 'tax_type', 'discount_percent', 'discount_amount',
+        'receipt_payment_type', 'receipt_payment_amount',
         'narration', 'party_ledger_id', 'voucher_ledger_id',
         'is_freeze', 'freeze_date', 'freeze_in', 'is_deleted',
     ];
@@ -28,6 +30,9 @@ class Voucher extends Model
             'cgst_amount' => 'float',
             'sgst_amount' => 'float',
             'igst_amount' => 'float',
+            'discount_percent' => 'float',
+            'discount_amount' => 'float',
+            'receipt_payment_amount' => 'float',
         ];
     }
 

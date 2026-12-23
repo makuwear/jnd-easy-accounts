@@ -110,7 +110,7 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> with SingleTickerProv
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter Item Name.')));
                 return;
               }
-              final partyObj = ledgers.firstWhere((l) => toIntOrNull(l['id']) == partyId, orElse: () => {'name': 'Party'});
+              final partyObj = ledgers.where((l) => toIntOrNull(l['id']) == partyId).firstOrNull ?? {'name': 'Party'};
               final body = {
                 'order_type': type,
                 'order_date': DateTime.now().toIso8601String(),

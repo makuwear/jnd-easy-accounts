@@ -9,6 +9,12 @@ class LocalDb {
   static final LocalDb instance = LocalDb._();
   LocalDb._();
 
+  static bool useMemoryForTest = false;
+  final Map<String, String> _memMeta = {};
+  final List<Map<String, dynamic>> _memCompanies = [];
+  final Map<String, Map<int, Map<String, dynamic>>> _memEntities = {};
+  final List<Map<String, dynamic>> _memQueue = [];
+
   Database? _db;
 
   Future<Database> get db async {
@@ -61,17 +67,28 @@ class LocalDb {
   }
 
   Future<void> setMeta(String key, String value) async {
+    if (useMemoryForTest) {
+      _memMeta[key] = value;
+      return;
+    }
     final d = await db;
     await d.insert('meta', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<String?> getMeta(String key) async {
+    if (useMemoryForTest) return _memMeta[key];
     final d = await db;
     final rows = await d.query('meta', where: 'key = ?', whereArgs: [key], limit: 1);
     return rows.isEmpty ? null : rows.first['value']?.toString();
   }
 
   Future<void> saveCompanies(List<dynamic> companies) async {
+    if (useMemoryForTest) {
+      _memCompanies
+        ..clear()
+        ..addAll(companies.map((c) => Map<String, dynamic>.from(c as Map)));
+      return;
+    }
     final d = await db;
     await d.transaction((txn) async {
       await txn.delete('companies');
@@ -86,12 +103,22 @@ class LocalDb {
   }
 
   Future<List<Map<String, dynamic>>> getCompanies() async {
+    if (useMemoryForTest) return _memCompanies.map((e) => Map<String, dynamic>.from(e)).toList();
     final d = await db;
     final rows = await d.query('companies');
     return rows.map((r) => Map<String, dynamic>.from(jsonDecode(r['json_data'].toString()))).toList();
   }
 
   Future<void> replaceEntities(int companyId, String entityType, List<dynamic> list) async {
+    if (useMemoryForTest) {
+      final bucket = _memEntities['$companyId:$entityType'] = {};
+      for (final item in list) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final idVal = int.tryParse((map['id'] ?? '').toString()) ?? map.hashCode;
+        bucket[idVal] = map;
+      }
+      return;
+    }
     final d = await db;
     await d.transaction((txn) async {
       await txn.delete('entities', where: 'company_id = ? AND entity_type = ?', whereArgs: [companyId, entityType]);
@@ -113,6 +140,10 @@ class LocalDb {
   }
 
   Future<void> upsertEntity(int companyId, String entityType, int id, Map<String, dynamic> map) async {
+    if (useMemoryForTest) {
+      (_memEntities['$companyId:$entityType'] ??= {})[id] = Map<String, dynamic>.from(map);
+      return;
+    }
     final d = await db;
     await d.insert(
       'entities',
@@ -127,6 +158,10 @@ class LocalDb {
   }
 
   Future<void> deleteEntity(int companyId, String entityType, int id) async {
+    if (useMemoryForTest) {
+      _memEntities['$companyId:$entityType']?.remove(id);
+      return;
+    }
     final d = await db;
     await d.delete(
       'entities',
@@ -136,6 +171,10 @@ class LocalDb {
   }
 
   Future<List<Map<String, dynamic>>> getEntities(int companyId, String entityType) async {
+    if (useMemoryForTest) {
+      final bucket = _memEntities['$companyId:$entityType'] ?? {};
+      return bucket.values.map((e) => Map<String, dynamic>.from(e)).toList();
+    }
     final d = await db;
     final rows = await d.query(
       'entities',
@@ -159,6 +198,10 @@ class LocalDb {
     int? remoteId,
     required Map<String, dynamic> payload,
   }) async {
+    if (useMemoryForTest) {
+      _memQueue.add({'queue_id': _memQueue.length + 1, 'company_id': companyId, 'entity': entity, 'action': action, 'local_id': localId, 'remote_id': remoteId, 'payload_json': jsonEncode(payload)});
+      return;
+    }
     final d = await db;
     await d.insert('sync_queue', {
       'company_id': companyId,
@@ -172,6 +215,9 @@ class LocalDb {
   }
 
   Future<List<Map<String, dynamic>>> getQueuedOps([int? companyId]) async {
+    if (useMemoryForTest) {
+      return companyId == null ? _memQueue : _memQueue.where((q) => q['company_id'] == companyId).toList();
+    }
     final d = await db;
     return companyId == null
         ? d.query('sync_queue', orderBy: 'queue_id ASC')
@@ -216,22 +262,30 @@ class LocalDb {
     final vouchers = await getEntities(companyId, 'voucher');
 
     final ledgerDelta = <int, double>{};
+    final ledgerDelta2 = <int, double>{};
+    final ledgerDelta3 = <int, double>{};
     final itemGrossDelta = <int, double>{};
     final itemNettDelta = <int, double>{};
 
     for (final v in vouchers) {
       final type = (v['type'] ?? '').toString();
       final amt = toDouble(v['amount_currency1']);
+      final amt2 = toDouble(v['amount_currency2']);
+      final amt3 = toDouble(v['amount_currency3']);
       final isDebitParty = type == 'Sales' || type == 'Payment' || type == 'Purchase Return';
       final partySign = isDebitParty ? -1.0 : 1.0;
 
       final pId = toIntOrNull(v['party_ledger_id']);
       if (pId != null) {
         ledgerDelta[pId] = (ledgerDelta[pId] ?? 0.0) + partySign * amt;
+        ledgerDelta2[pId] = (ledgerDelta2[pId] ?? 0.0) + partySign * amt2;
+        ledgerDelta3[pId] = (ledgerDelta3[pId] ?? 0.0) + partySign * amt3;
       }
       final cId = toIntOrNull(v['voucher_ledger_id']);
       if (cId != null) {
         ledgerDelta[cId] = (ledgerDelta[cId] ?? 0.0) - partySign * amt;
+        ledgerDelta2[cId] = (ledgerDelta2[cId] ?? 0.0) - partySign * amt2;
+        ledgerDelta3[cId] = (ledgerDelta3[cId] ?? 0.0) - partySign * amt3;
       }
 
       final vItems = (v['items'] as List?) ?? [];
@@ -241,11 +295,32 @@ class LocalDb {
         if (iid == null) continue;
         final qty = toDouble(rawLine['quantity']).abs();
         final lessQty = toDouble(rawLine['less_quantity']).abs();
-        final deltaG = partySign * qty;
-        final deltaN = partySign * (qty + lessQty);
+        final isReturn = toBool(rawLine['is_return']);
+        final lineSign = isReturn ? -partySign : partySign;
+        final deltaG = lineSign * qty;
+        final deltaN = lineSign * (qty + lessQty);
         itemGrossDelta[iid] = (itemGrossDelta[iid] ?? 0.0) + deltaG;
         itemNettDelta[iid] = (itemNettDelta[iid] ?? 0.0) + deltaN;
       }
+    }
+
+    if (useMemoryForTest) {
+      for (final l in ledgers) {
+        final lid = toIntOrNull(l['id']);
+        if (lid == null) continue;
+        l['current_balance_currency1'] = toDouble(l['opening_balance_currency1']) + (ledgerDelta[lid] ?? 0.0);
+        l['current_balance_currency2'] = toDouble(l['opening_balance_currency2']) + (ledgerDelta2[lid] ?? 0.0);
+        l['current_balance_currency3'] = toDouble(l['opening_balance_currency3']) + (ledgerDelta3[lid] ?? 0.0);
+        await upsertEntity(companyId, 'ledger', lid, l);
+      }
+      for (final it in items) {
+        final iid = toIntOrNull(it['id']);
+        if (iid == null || toBool(it['is_group'])) continue;
+        it['gross_quantity'] = toDouble(it['gross_opening_stock']) + (itemGrossDelta[iid] ?? 0.0);
+        it['nett_quantity'] = toDouble(it['nett_opening_stock']) + (itemNettDelta[iid] ?? 0.0);
+        await upsertEntity(companyId, 'item', iid, it);
+      }
+      return;
     }
 
     final d = await db;
@@ -255,7 +330,11 @@ class LocalDb {
         final lid = toIntOrNull(l['id']);
         if (lid == null) continue;
         final open = toDouble(l['opening_balance_currency1']);
+        final open2 = toDouble(l['opening_balance_currency2']);
+        final open3 = toDouble(l['opening_balance_currency3']);
         l['current_balance_currency1'] = open + (ledgerDelta[lid] ?? 0.0);
+        l['current_balance_currency2'] = open2 + (ledgerDelta2[lid] ?? 0.0);
+        l['current_balance_currency3'] = open3 + (ledgerDelta3[lid] ?? 0.0);
         batch.insert(
           'entities',
           {'company_id': companyId, 'entity_type': 'ledger', 'id': lid, 'json_data': jsonEncode(l)},

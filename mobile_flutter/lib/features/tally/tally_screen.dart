@@ -561,10 +561,9 @@ class _TallyScreenState extends State<TallyScreen> with SingleTickerProviderStat
                           separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (_, i) {
                             final m = Map<String, dynamic>.from(missOurs[i]);
-                            final ledgerMap = ledgers.firstWhere(
+                            final ledgerMap = ledgers.where(
                               (l) => toIntOrNull(l['id']) == selectedLedgerId,
-                              orElse: () => null,
-                            );
+                            ).firstOrNull;
                             return ListTile(
                               leading: const Icon(Icons.add_alert, color: Colors.orange),
                               title: Text('${m['date']} • Cash: ${app.formatAmount(m['cash'])}'),

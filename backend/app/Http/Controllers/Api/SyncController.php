@@ -146,6 +146,8 @@ class SyncController extends Controller
                             'credit_limit_level2' => (float) ($data['credit_limit_level2'] ?? 0),
                             'account_type' => $data['account_type'] ?? '',
                             'opening_balance_currency1' => $open1,
+                            'opening_balance_currency2' => (float) ($data['opening_balance_currency2'] ?? 0),
+                            'opening_balance_currency3' => (float) ($data['opening_balance_currency3'] ?? 0),
                         ];
                         if ($resolvedRemote && $resolvedRemote > 0) {
                             Ledger::where('company_id', $company->id)->where('id', $resolvedRemote)->update($attrs);
@@ -154,6 +156,8 @@ class SyncController extends Controller
                             }
                         } else {
                             $attrs['current_balance_currency1'] = $open1;
+                            $attrs['current_balance_currency2'] = (float) ($data['opening_balance_currency2'] ?? 0);
+                            $attrs['current_balance_currency3'] = (float) ($data['opening_balance_currency3'] ?? 0);
                             $created = Ledger::create($attrs);
                             if ($localId !== null) {
                                 $idMap['ledger'][(string) $localId] = $created->id;
@@ -176,7 +180,11 @@ class SyncController extends Controller
                             'is_group' => (bool) ($data['is_group'] ?? false),
                             'under_id' => $resolveId('item', $data['under_id'] ?? 0) ?? 0,
                             'price_currency1' => (float) ($data['price_currency1'] ?? 0),
+                            'price_currency2' => (float) ($data['price_currency2'] ?? 0),
+                            'price_currency3' => (float) ($data['price_currency3'] ?? 0),
                             'extra_charge_rate1' => (float) ($data['extra_charge_rate1'] ?? 0),
+                            'extra_charge_rate2' => (float) ($data['extra_charge_rate2'] ?? 0),
+                            'extra_charge_rate3' => (float) ($data['extra_charge_rate3'] ?? 0),
                             'unit_display_name' => $data['unit_display_name'] ?? 'gm',
                             'hsn_sac_code' => $data['hsn_sac_code'] ?? '71131910',
                             'tax_rate' => (float) ($data['tax_rate'] ?? 3.0),

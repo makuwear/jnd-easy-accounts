@@ -48,18 +48,21 @@ class ConfigurationMenuScreen extends StatelessWidget {
     ];
 
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: LegacyAppBar(title: (app.activeCompany?['name'] ?? '').toString(), subtitle: 'Configuration'),
-      body: ListView.separated(
-        padding: const EdgeInsets.all(8),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(6),
         itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 6),
         itemBuilder: (_, i) {
           final (title, icon, onTap) = items[i];
           return Card(
+            elevation: 2,
+            margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
             child: ListTile(
-              leading: Icon(icon, color: AppTheme.primaryDark),
-              title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
-              trailing: const Icon(Icons.chevron_right),
+              dense: true,
+              leading: Icon(icon, color: AppTheme.primaryDark, size: 22),
+              title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black)),
               onTap: onTap,
             ),
           );

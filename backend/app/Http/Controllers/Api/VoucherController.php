@@ -52,7 +52,7 @@ class VoucherController extends Controller
         /** @var Company $company */
         $company = $request->attributes->get('company');
         $data = $request->validate([
-            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return',
+            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return,Bhav',
             'voucher_number' => 'nullable|string|max:40',
             'voucher_date' => 'required|date',
             'party_ledger_id' => 'required|integer',
@@ -60,6 +60,12 @@ class VoucherController extends Controller
             'amount_currency1' => 'nullable|numeric',
             'amount_currency2' => 'nullable|numeric',
             'amount_currency3' => 'nullable|numeric',
+            'tax_mode' => 'nullable|string|max:40',
+            'tax_type' => 'nullable|string|max:30',
+            'discount_percent' => 'nullable|numeric',
+            'discount_amount' => 'nullable|numeric',
+            'receipt_payment_type' => 'nullable|string|max:40',
+            'receipt_payment_amount' => 'nullable|numeric',
             'narration' => 'nullable|string',
             'items' => 'nullable|array',
             'bhav' => 'nullable|array',
@@ -100,7 +106,7 @@ class VoucherController extends Controller
         }
 
         $data = $request->validate([
-            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return',
+            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return,Bhav',
             'voucher_number' => 'nullable|string|max:40',
             'voucher_date' => 'required|date',
             'party_ledger_id' => 'required|integer',
@@ -108,6 +114,12 @@ class VoucherController extends Controller
             'amount_currency1' => 'nullable|numeric',
             'amount_currency2' => 'nullable|numeric',
             'amount_currency3' => 'nullable|numeric',
+            'tax_mode' => 'nullable|string|max:40',
+            'tax_type' => 'nullable|string|max:30',
+            'discount_percent' => 'nullable|numeric',
+            'discount_amount' => 'nullable|numeric',
+            'receipt_payment_type' => 'nullable|string|max:40',
+            'receipt_payment_amount' => 'nullable|numeric',
             'narration' => 'nullable|string',
             'items' => 'nullable|array',
             'bhav' => 'nullable|array',

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/safe_cast.dart';
 import '../accounts/accounts_screens.dart';
 import '../barcode/barcoded_items_screen.dart';
 import '../boxes/boxes_screen.dart';
@@ -13,6 +14,7 @@ import '../stock/stock_screens.dart';
 import '../tally/tally_screen.dart';
 import '../vouchers/vouchers_screens.dart';
 
+/// Exact 1:1 replica of CompanyTabView.java + companytabview.xml + dialogue_dashboard_add.xml
 class CompanyHomeScreen extends StatefulWidget {
   const CompanyHomeScreen({super.key});
 
@@ -46,8 +48,8 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
 
     final todayStr = DateTime.now().toIso8601String().split('T').first;
     final todaysCount = vouchers.where((v) => (v['voucher_date'] ?? '').toString().startsWith(todayStr)).length;
-    final grpCount = ledgers.where((l) => l['is_group'] == true && l['name'] != 'Default').length;
-    final itemGrpCount = items.where((i) => i['is_group'] == true).length;
+    final grpCount = ledgers.where((l) => toBool(l['is_group']) && l['name'] != 'Default').length;
+    final itemGrpCount = items.where((i) => toBool(i['is_group'])).length;
 
     if (mounted) {
       setState(() {
@@ -62,17 +64,19 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
     }
   }
 
+  /// Exact dialogue_dashboard_add.xml AlertDialog ("Add" -> Account Group | Stock)
   void _openQuickAddDialog() {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Add'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Image.asset('assets/icons/add_accountgroup.png', width: 28, height: 28,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.group_add, color: AppTheme.primaryDark)),
+              leading: Image.asset('assets/icons/add_accountgroup.png',
+                  width: 30, height: 30, errorBuilder: (_, __, ___) => const Icon(Icons.group_add, color: AppTheme.primaryDark)),
               title: const Text('Account Group'),
               onTap: () async {
                 Navigator.pop(context);
@@ -80,9 +84,10 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
                 _computeLocalStats();
               },
             ),
+            const Divider(height: 1),
             ListTile(
-              leading: Image.asset('assets/icons/add_stock.png', width: 28, height: 28,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.inventory, color: AppTheme.primaryDark)),
+              leading: Image.asset('assets/icons/add_stock.png',
+                  width: 30, height: 30, errorBuilder: (_, __, ___) => const Icon(Icons.inventory, color: AppTheme.primaryDark)),
               title: const Text('Stock'),
               onTap: () async {
                 Navigator.pop(context);
@@ -100,188 +105,159 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final company = app.activeCompany ?? {};
-    final tiles = <_DashTile>[
-      _DashTile(
-        title: 'ACCOUNT GROUP',
-        count: (stats['account_groups_count'] ?? 0).toString(),
-        iconAsset: 'assets/icons/new_account_grp_icon1.png',
-        fallbackIcon: Icons.account_balance,
+
+    final tiles = <_HomeTile>[
+      _HomeTile(
+        'ACCOUNT GROUP',
+        'assets/icons/new_account_grp_icon1.png',
+        Icons.account_balance_wallet,
+        count: '${stats['account_groups_count'] ?? 0}',
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountGroupsScreen())).then((_) => _computeLocalStats()),
       ),
-      _DashTile(
-        title: 'VOUCHERS',
-        count: (stats['todays_vouchers_count'] ?? 0).toString(),
-        iconAsset: 'assets/icons/new_vouchers_icon1.png',
-        fallbackIcon: Icons.receipt_long,
+      _HomeTile(
+        'ALL VOUCHERS',
+        'assets/icons/new_vouchers_icon1.png',
+        Icons.receipt_long,
+        count: '${stats['todays_vouchers_count'] ?? 0}',
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllVouchersScreen())).then((_) => _computeLocalStats()),
       ),
-      _DashTile(
-        title: 'STOCK',
-        count: (stats['item_groups_count'] ?? 0).toString(),
-        iconAsset: 'assets/icons/new_stock_icon1.png',
-        fallbackIcon: Icons.inventory_2,
+      _HomeTile(
+        'STOCK',
+        'assets/icons/new_stock_icon1.png',
+        Icons.inventory_2,
+        count: '${stats['item_groups_count'] ?? 0}',
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockGroupsScreen())).then((_) => _computeLocalStats()),
       ),
-      _DashTile(
-        title: 'BOX DETAILS',
-        count: (stats['box_count'] ?? 0).toString(),
-        iconAsset: 'assets/icons/new_vouchers_icon1.png',
-        fallbackIcon: Icons.all_inbox,
+      _HomeTile(
+        'BOX DETAILS',
+        'assets/icons/new_vouchers_icon1.png',
+        Icons.all_inbox,
+        count: '${stats['box_count'] ?? 0}',
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoxesScreen())).then((_) => _computeLocalStats()),
       ),
-      _DashTile(
-        title: 'REPORT',
-        count: null,
-        iconAsset: 'assets/icons/new_report_icon1.png',
-        fallbackIcon: Icons.bar_chart,
+      _HomeTile(
+        'REPORT',
+        'assets/icons/new_report_icon1.png',
+        Icons.bar_chart,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsMenuScreen())),
       ),
-      _DashTile(
-        title: 'TALLY',
-        count: null,
-        iconAsset: 'assets/icons/cashbook1.png',
-        fallbackIcon: Icons.compare_arrows,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TallyScreen())),
-      ),
-      _DashTile(
-        title: 'CONFIGURATION',
-        count: null,
-        iconAsset: 'assets/icons/settings_icon_new.png',
-        fallbackIcon: Icons.settings,
+      _HomeTile(
+        'CONFIGURATION',
+        'assets/icons/settings_icon_new.png',
+        Icons.settings,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConfigurationMenuScreen())),
       ),
-      _DashTile(
-        title: 'ORDER FORM',
-        count: (stats['orders_count'] ?? 0).toString(),
-        iconAsset: 'assets/icons/ic_bookmark.png',
-        fallbackIcon: Icons.assignment,
+      _HomeTile(
+        'ORDER',
+        'assets/icons/shopping27.png',
+        Icons.shopping_cart,
+        count: '${stats['orders_count'] ?? 0}',
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersTabScreen(initialTab: 0))).then((_) => _computeLocalStats()),
       ),
-      _DashTile(
-        title: 'VENDOR',
-        count: null,
-        iconAsset: 'assets/icons/ic_vendor.png',
-        fallbackIcon: Icons.storefront,
+      _HomeTile(
+        'VENDOR',
+        'assets/icons/delivery33.png',
+        Icons.local_shipping,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersTabScreen(initialTab: 1))).then((_) => _computeLocalStats()),
       ),
-      _DashTile(
-        title: 'BARCODED ITEMS',
-        count: null,
-        iconAsset: 'assets/icons/ic_action_scan.png',
-        fallbackIcon: Icons.qr_code_scanner,
+      _HomeTile(
+        'BARCODED ITEMS',
+        'assets/icons/qr_code_scan_icon.png',
+        Icons.qr_code_scanner,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BarcodedItemsBookScreen())),
       ),
-      _DashTile(
-        title: 'TODO & REMINDERS',
-        count: null,
-        iconAsset: 'assets/icons/new_account_grp_icon1.png',
-        fallbackIcon: Icons.checklist,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TodosScreen())),
+      _HomeTile(
+        'TALLY (PDF/IMG)',
+        'assets/icons/bhavbook.png',
+        Icons.compare_arrows,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TallyScreen())),
       ),
-      _DashTile(
-        title: 'BACKUP & RECOVERY',
-        count: null,
-        iconAsset: 'assets/icons/new_account_grp_icon1.png',
-        fallbackIcon: Icons.cloud_upload,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRecoveryScreen())),
+      _HomeTile(
+        'SYNC COMPANY',
+        'assets/icons/new_account_grp_icon1.png',
+        Icons.cloud_sync,
+        onTap: () async {
+          final yes = await showDialog<bool>(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: const Text('Sync Company'),
+              content: const Text('Do you want to sync your companies data?'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
+                ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes')),
+              ],
+            ),
+          );
+          if (yes == true) {
+            await app.syncNow(forceSnapshot: true);
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cloud sync: ${app.syncStatusText}')));
+            }
+          }
+        },
       ),
-      _DashTile(
-        title: 'COMPANY USERS',
-        count: null,
-        iconAsset: 'assets/icons/new_account_grp_icon1.png',
-        fallbackIcon: Icons.people,
+      _HomeTile(
+        'COMPANY USERS',
+        'assets/icons/user2.png',
+        Icons.group,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CompanyUsersScreen())),
       ),
     ];
 
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: LegacyAppBar(
         title: (company['name'] ?? 'Company').toString(),
-        subtitle: '${company['currency_code'] ?? 'INR'} (${company['currency_symbol'] ?? '₹'}) • ${app.syncStatusText}',
+        subtitle: '${company['currency_code'] ?? 'INR'} • ${app.syncStatusText}',
         actions: [
           IconButton(
             icon: app.isSyncing
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : const Icon(Icons.sync),
-            onPressed: () => app.syncNow(forceSnapshot: false),
+                : Image.asset('assets/icons/ic_action_refresh.png',
+                    color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.sync)),
+            tooltip: 'Sync Now',
+            onPressed: () => app.syncNow(forceSnapshot: true),
           ),
-          IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+          IconButton(
+            icon: const Icon(Icons.cloud_done_outlined),
+            tooltip: 'Backup & Restore',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRecoveryScreen())),
+          ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () => app.syncNow(forceSnapshot: false),
-        child: GridView.builder(
-          padding: const EdgeInsets.all(10),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.18,
-          ),
-          itemCount: tiles.length,
-          itemBuilder: (_, i) {
-            final t = tiles[i];
-            return InkWell(
-              onTap: t.onTap,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
-                color: AppTheme.dashboardMenuBg,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          t.count ?? '',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 48,
-                            fontWeight: FontWeight.normal,
-                            height: 1.0,
-                          ),
-                        ),
-                        Image.asset(
-                          t.iconAsset,
-                          width: 35,
-                          height: 40,
-                          color: Colors.white,
-                          errorBuilder: (_, __, ___) => Icon(t.fallbackIcon, color: Colors.white, size: 34),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+      body: GridView.builder(
+        padding: const EdgeInsets.all(10),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.42,
         ),
+        itemCount: tiles.length,
+        itemBuilder: (_, i) {
+          final t = tiles[i];
+          return LegacyDashboardTile(
+            title: t.title,
+            iconAsset: t.iconAsset,
+            fallbackIcon: t.fallbackIcon,
+            countText: t.count,
+            onTap: t.onTap,
+          );
+        },
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: LegacyFab(
+        tooltip: 'Add',
         onPressed: _openQuickAddDialog,
-        child: const Icon(Icons.add),
       ),
     );
   }
 }
 
-class _DashTile {
+class _HomeTile {
   final String title;
-  final String? count;
   final String iconAsset;
   final IconData fallbackIcon;
+  final String? count;
   final VoidCallback onTap;
-  _DashTile({required this.title, this.count, required this.iconAsset, required this.fallbackIcon, required this.onTap});
+  _HomeTile(this.title, this.iconAsset, this.fallbackIcon, {this.count, required this.onTap});
 }

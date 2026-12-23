@@ -72,6 +72,8 @@ class VoucherPostingService
             $cgst = (float) ($data['cgst_amount'] ?? ($taxTotal / 2));
             $sgst = (float) ($data['sgst_amount'] ?? ($taxTotal / 2));
             $igst = (float) ($data['igst_amount'] ?? 0);
+            $discPct = (float) ($data['discount_percent'] ?? 0);
+            $discAmt = (float) ($data['discount_amount'] ?? 0);
 
             if ($existing) {
                 $this->clearVoucherChildren($company, $existing);
@@ -86,6 +88,12 @@ class VoucherPostingService
                     'cgst_amount' => $cgst,
                     'sgst_amount' => $sgst,
                     'igst_amount' => $igst,
+                    'tax_mode' => $data['tax_mode'] ?? 'On Approval',
+                    'tax_type' => $data['tax_type'] ?? null,
+                    'discount_percent' => $discPct,
+                    'discount_amount' => $discAmt,
+                    'receipt_payment_type' => $data['receipt_payment_type'] ?? null,
+                    'receipt_payment_amount' => (float) ($data['receipt_payment_amount'] ?? 0),
                     'narration' => $data['narration'] ?? null,
                     'party_ledger_id' => $partyLedgerId,
                     'voucher_ledger_id' => $voucherLedgerId,
@@ -106,6 +114,12 @@ class VoucherPostingService
                     'cgst_amount' => $cgst,
                     'sgst_amount' => $sgst,
                     'igst_amount' => $igst,
+                    'tax_mode' => $data['tax_mode'] ?? 'On Approval',
+                    'tax_type' => $data['tax_type'] ?? null,
+                    'discount_percent' => $discPct,
+                    'discount_amount' => $discAmt,
+                    'receipt_payment_type' => $data['receipt_payment_type'] ?? null,
+                    'receipt_payment_amount' => (float) ($data['receipt_payment_amount'] ?? 0),
                     'narration' => $data['narration'] ?? null,
                     'party_ledger_id' => $partyLedgerId,
                     'voucher_ledger_id' => $voucherLedgerId,
@@ -158,26 +172,30 @@ class VoucherPostingService
                 $line2 = isset($itemRow['total2']) ? (float) $itemRow['total2'] : ($qty * $rate2 + $extraQty * $extraRate2);
                 $line3 = isset($itemRow['total3']) ? (float) $itemRow['total3'] : ($qty * $rate3 + $extraQty * $extraRate3);
 
+                $isReturn = (bool) ($itemRow['is_return'] ?? false);
+                $lineStockSign = $isReturn ? -$stockSign : $stockSign;
+
                 VoucherItem::create([
                     'company_id' => $company->id,
                     'voucher_id' => $voucher->id,
                     'item_id' => $itemRow['item_id'] ?? null,
                     'item_name' => $itemRow['item_name'] ?? 'Item',
-                    'quantity' => $stockSign * abs($qty),
-                    'less_quantity' => $stockSign * abs($lessQty),
+                    'quantity' => $lineStockSign * abs($qty),
+                    'less_quantity' => $lineStockSign * abs($lessQty),
                     'rate1' => $rate1,
                     'rate2' => $rate2,
                     'rate3' => $rate3,
-                    'extra_charge_quantity' => $stockSign * abs($extraQty),
+                    'extra_charge_quantity' => $lineStockSign * abs($extraQty),
                     'extra_charge_rate1' => $extraRate1,
                     'extra_charge_rate2' => $extraRate2,
                     'extra_charge_rate3' => $extraRate3,
-                    'total1' => $stockSign * abs($line1),
-                    'total2' => $stockSign * abs($line2),
-                    'total3' => $stockSign * abs($line3),
+                    'total1' => $lineStockSign * abs($line1),
+                    'total2' => $lineStockSign * abs($line2),
+                    'total3' => $lineStockSign * abs($line3),
                     'unit_display_name' => $itemRow['unit_display_name'] ?? null,
                     'taxable_amount' => (float) ($itemRow['taxable_amount'] ?? abs($line1)),
                     'tax_rate' => (float) ($itemRow['tax_rate'] ?? 0),
+                    'is_return' => $isReturn,
                 ]);
             }
 
