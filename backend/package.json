@@ -1,0 +1,14 @@
+{
+  "name": "jnd-easy-accounts-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@libphp/almalinux-9-v85": "^0.0.4"
+  },
+  "scripts": {
+    "build": "node scripts/vercel-build.mjs"
+  }
+}
