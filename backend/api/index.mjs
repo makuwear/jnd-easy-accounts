@@ -20,7 +20,7 @@ function resolveRootDir() {
   ];
   for (const dir of candidates) {
     if (
-      fs.existsSync(path.join(dir, 'api', 'index.php')) &&
+      fs.existsSync(path.join(dir, 'scripts', 'laravel-entry.php')) &&
       fs.existsSync(path.join(dir, 'vendor', 'autoload.php')) &&
       fs.existsSync(path.join(dir, 'node_modules', '@libphp', 'almalinux-9-v85', 'native', 'php', 'php'))
     ) {
@@ -80,7 +80,7 @@ async function ensurePhpServer() {
     const modulesDir = path.join(phpBinDir, 'modules');
     const libDir = path.join(libPhpDir, 'lib');
     const baseIniPath = path.join(phpBinDir, 'php.ini');
-    const routerPath = path.join(rootDir, 'api', 'index.php');
+    const routerPath = path.join(rootDir, 'scripts', 'laravel-entry.php');
     const docRoot = path.join(rootDir, 'public');
 
     if (!fs.existsSync(phpBin)) {
