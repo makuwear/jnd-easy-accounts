@@ -1,4 +1,4 @@
-name: Build Android APK & Verify Backend
+name: Build Android APK & iOS IPA
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-apk-${{ github.ref }}
+  group: build-mobile-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -30,11 +30,36 @@ jobs:
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
-      - name: Build Release APK
+      - name: Build Android Release APK
         working-directory: mobile_flutter
         run: flutter build apk --release --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.onrender.com/api/v1
-      - name: Upload APK Artifact
+      - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v7
         with:
           name: jnd-eazy-accounts-release-apk
           path: mobile_flutter/build/app/outputs/flutter-apk/app-release.apk
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Flutter pub get & test (iOS)
+        working-directory: mobile_flutter
+        run: |
+          flutter pub get
+          flutter test
+      - name: Build iOS Release App (unsigned IPA)
+        working-directory: mobile_flutter
+        run: |
+          flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.onrender.com/api/v1
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa && zip -r ../../../JND-Eazy-Accounts-iOS.ipa Payload
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: jnd-eazy-accounts-ios-ipa
+          path: mobile_flutter/JND-Eazy-Accounts-iOS.ipa

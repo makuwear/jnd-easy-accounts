@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -163,6 +164,19 @@ class BluetoothPrinterService {
 
   /// Shows legacy DeviceListActivity-style Bluetooth Printer Connection Dialog
   static Future<bool> showPrinterDialog(BuildContext context, {Uint8List? receiptBytes}) async {
+    if (Platform.isIOS) {
+      if (receiptBytes == null && context.mounted) {
+        await showDialog(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Printer Setup (iPhone / iOS)'),
+            content: const Text('On iPhone, tap the Bluetooth/Print or Share icon inside any Voucher to print directly via iOS AirPrint or share receipt PDF.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+          ),
+        );
+      }
+      return false;
+    }
     final res = await showDialog<bool>(
       context: context,
       builder: (_) => _BluetoothPrinterDialog(receiptBytes: receiptBytes),
