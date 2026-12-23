@@ -5,14 +5,23 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const rootDir = process.cwd();
-const libPhpPkgJson = require.resolve('@libphp/almalinux-9-v85/package.json');
-const libPhpDir = path.dirname(libPhpPkgJson);
-const phpBinDir = path.join(libPhpDir, 'native', 'php');
-const phpBin = path.join(phpBinDir, 'php');
-const composerBin = path.join(phpBinDir, 'composer');
-const modulesDir = path.join(phpBinDir, 'modules');
-const libDir = path.join(libPhpDir, 'native', 'lib');
-const baseIniPath = path.join(phpBinDir, 'php.ini');
+let libPhpPkgJson = require.resolve('@libphp/almalinux-9-v85/package.json');
+let libPhpDir = path.dirname(libPhpPkgJson);
+let phpBinDir = path.join(libPhpDir, 'native', 'php');
+let phpBin = path.join(phpBinDir, 'php');
+let composerBin = path.join(phpBinDir, 'composer');
+let modulesDir = path.join(phpBinDir, 'modules');
+let libDir = path.join(libPhpDir, 'native', 'lib');
+let baseIniPath = path.join(phpBinDir, 'php.ini');
+
+// Restore @libphp/almalinux-9-v85 if an earlier build trimmed binaries before caching node_modules
+if (!fs.existsSync(phpBin) || !fs.existsSync(composerBin)) {
+  console.log('Restoring @libphp/almalinux-9-v85 binaries from npm...');
+  execFileSync('npm', ['install', '--no-save', '--force', '@libphp/almalinux-9-v85'], {
+    cwd: rootDir,
+    stdio: 'inherit',
+  });
+}
 
 for (const binPath of [phpBin, composerBin]) {
   if (fs.existsSync(binPath)) {
@@ -58,18 +67,6 @@ execFileSync(
 
 if (!fs.existsSync(path.join(rootDir, 'vendor', 'autoload.php'))) {
   throw new Error('Composer install finished without vendor/autoload.php');
-}
-
-// Trim unused SAPI binaries to keep Serverless Function size well under Vercel 250 MB limit
-for (const unused of [
-  path.join(phpBinDir, 'php-cgi'),
-  path.join(phpBinDir, 'php-fpm'),
-  path.join(phpBinDir, 'php-fpm.ini'),
-  composerBin,
-]) {
-  if (fs.existsSync(unused)) {
-    fs.rmSync(unused, { force: true });
-  }
 }
 
 console.log('Vercel PHP + Composer build prepared successfully.');
