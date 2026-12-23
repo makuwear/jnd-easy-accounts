@@ -20,11 +20,68 @@ class LedgerTallyService
             if (mb_strlen(preg_replace('/\s+/', '', $text)) >= 25) {
                 return trim($text);
             }
+            $phpPdfText = $this->runPhpPdfParser($filePath);
+            if (mb_strlen(preg_replace('/\s+/', '', $phpPdfText)) >= 25) {
+                return trim($phpPdfText);
+            }
+            $ocrPdf = trim($this->ocrPdfPages($filePath));
+            if ($ocrPdf !== '') {
+                return $ocrPdf;
+            }
 
-            return trim($this->ocrPdfPages($filePath));
+            return trim($this->runRemoteOcr($filePath, 'application/pdf'));
         }
 
-        return trim($this->ocrImage($filePath));
+        $localOcr = trim($this->ocrImage($filePath));
+
+        return $localOcr !== '' ? $localOcr : trim($this->runRemoteOcr($filePath, 'image/png'));
+    }
+
+    private function runPhpPdfParser(string $pdfPath): string
+    {
+        try {
+            if (! class_exists(\Smalot\PdfParser\Parser::class)) {
+                return '';
+            }
+            $parser = new \Smalot\PdfParser\Parser();
+            $pdf = $parser->parseFile($pdfPath);
+
+            return (string) $pdf->getText();
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private function runRemoteOcr(string $filePath, string $mimeType): string
+    {
+        try {
+            $apiKey = (string) env('OCR_SPACE_API_KEY', 'helloworld');
+            $raw = @file_get_contents($filePath);
+            if ($raw === false || strlen($raw) > 1024 * 1024) {
+                return '';
+            }
+            $response = \Illuminate\Support\Facades\Http::timeout(25)
+                ->asForm()
+                ->withHeaders(['apikey' => $apiKey])
+                ->post('https://api.ocr.space/parse/image', [
+                    'base64Image' => 'data:'.$mimeType.';base64,'.base64_encode($raw),
+                    'language' => 'eng',
+                    'isTable' => 'true',
+                    'OCREngine' => '2',
+                ]);
+            $json = $response->json();
+            $results = $json['ParsedResults'] ?? [];
+            $out = [];
+            foreach ($results as $r) {
+                if (! empty($r['ParsedText'])) {
+                    $out[] = $r['ParsedText'];
+                }
+            }
+
+            return implode("\n", $out);
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     private function runPdftotext(string $pdfPath): string

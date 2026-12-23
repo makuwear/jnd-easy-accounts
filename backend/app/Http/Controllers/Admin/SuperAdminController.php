@@ -221,4 +221,12 @@ class SuperAdminController extends Controller
 
         return view('admin.currencies', compact('currencies'));
     }
+
+    public function runMigrations()
+    {
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+        $output = trim(\Illuminate\Support\Facades\Artisan::output());
+
+        return response()->json(['status' => 'ok', 'output' => $output]);
+    }
 }

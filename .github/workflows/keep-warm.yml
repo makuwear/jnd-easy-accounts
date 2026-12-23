@@ -1,13 +1,11 @@
-name: Keep Cloud Server Warm
+name: Cloud Health Check (Manual)
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 jobs:
   ping-health:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Render API health endpoint
-        run: curl -fsS --connect-timeout 15 --max-time 90 --retry 2 --retry-delay 5 --retry-all-errors https://jnd-easy-accounts-api.onrender.com/api/v1/health
+      - name: Ping Vercel API health endpoint
+        run: curl -fsS --connect-timeout 15 --max-time 60 https://jnd-easy-accounts-api.vercel.app/api/v1/health

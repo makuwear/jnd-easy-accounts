@@ -26,5 +26,6 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/payments', [SuperAdminController::class, 'payments'])->name('payments');
         Route::get('/payments/export', [SuperAdminController::class, 'exportPayments'])->name('payments.export');
         Route::get('/currencies', [SuperAdminController::class, 'currencies'])->name('currencies');
+        Route::post('/run-migrations', [SuperAdminController::class, 'runMigrations'])->name('migrations.run');
     });
 });
