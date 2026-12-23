@@ -53,9 +53,7 @@ $pgsqlConfig = (static function (): array {
         'prefix_indexes' => true,
         'search_path' => 'public',
         'sslmode' => $sslmode,
-        'options' => extension_loaded('pdo_pgsql') ? [
-            PDO::ATTR_EMULATE_PREPARES => true,
-        ] : [],
+        'options' => [],
     ];
 })();
 

@@ -8,10 +8,21 @@
   <div class="tile"><div class="num">{{ $stats['api_errors_24h'] }}</div><div>API ERRORS (24H)</div></div>
   <div class="tile"><div class="num">₹{{ number_format($stats['revenue'], 2) }}</div><div>GATEWAY REVENUE</div></div>
 </div>
-<div class="card" style="margin-bottom:16px;">
-  <strong>Google Drive Cloud Storage:</strong>
-  Folder ID <code>{{ $stats['drive_folder_id'] }}</code> —
-  @if($stats['drive_connected'])<span class="status-ok">CONNECTED (5 TB Drive API)</span>@else<span class="status-err">CREDENTIALS NOT CONFIGURED (Using local fallback until env vars set)</span>@endif
+@if(session('status'))
+<div class="card" style="margin-bottom:16px;border-left:4px solid #0987A6;">
+  <strong class="status-ok">{{ session('status') }}</strong>
+</div>
+@endif
+<div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+  <div>
+    <strong>Google Drive Cloud Storage:</strong>
+    Folder ID <code>{{ $stats['drive_folder_id'] }}</code> —
+    @if($stats['drive_connected'])<span class="status-ok">CONNECTED (5 TB Drive API)</span>@else<span class="status-err">CREDENTIALS NOT CONFIGURED (Using local fallback until env vars set)</span>@endif
+  </div>
+  <form method="POST" action="{{ url('/admin/run-migrations') }}" style="margin:0;">
+    @csrf
+    <button type="submit" style="background:#0987A6;color:#fff;border:none;padding:8px 14px;border-radius:4px;cursor:pointer;font-weight:bold;">Run DB Migrations</button>
+  </form>
 </div>
 <div class="card">
   <h3 style="margin-top:0;">Recent API Calls</h3>
