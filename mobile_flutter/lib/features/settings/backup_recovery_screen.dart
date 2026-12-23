@@ -139,9 +139,9 @@ class _BackupRecoveryScreenState extends State<BackupRecoveryScreen> {
           const Text('HOW TO RECOVER DATA IF PHONE CRASHES / IS LOST:', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark)),
           const SizedBox(height: 6),
           const Text(
-            '1. Every 10 seconds while online, edits are uploaded to Render + Neon PostgreSQL AND saved as a local JSON backup on your phone.\n'
+            '1. Every 10 seconds while online, edits are uploaded to Vercel + Neon PostgreSQL AND saved as a local JSON backup on your phone.\n'
             '2. On a new phone: install the APK, log in with your email + password, open your company, and all data restores automatically (or tap Restore from Cloud).\n'
-            '3. From any browser: open https://jnd-easy-accounts-api.onrender.com/admin/login -> Companies & Data -> Download Full JSON Backup.',
+            '3. From any browser: open https://jnd-easy-accounts-api.vercel.app/admin/login -> Companies & Data -> Download Full JSON Backup.',
             style: TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 16),

@@ -21,7 +21,7 @@ class ApiClient {
   int? companyId;
 
   ApiClient({
-    this.baseUrl = 'https://jnd-easy-accounts-api.onrender.com/api/v1',
+    this.baseUrl = 'https://jnd-easy-accounts-api.vercel.app/api/v1',
     this.token,
     this.companyId,
   });

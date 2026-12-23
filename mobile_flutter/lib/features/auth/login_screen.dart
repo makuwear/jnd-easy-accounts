@@ -59,7 +59,7 @@ class _LoginScreenState extends State<LoginScreen> {
           controller: ctrl,
           decoration: const InputDecoration(
             labelText: 'Base API URL',
-            hintText: 'https://jnd-easy-accounts-api.onrender.com/api/v1',
+            hintText: 'https://jnd-easy-accounts-api.vercel.app/api/v1',
           ),
         ),
         actions: [

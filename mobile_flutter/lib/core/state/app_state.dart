@@ -10,7 +10,7 @@ import '../local/local_db.dart';
 import '../utils/safe_cast.dart';
 
 class AppState extends ChangeNotifier {
-  static const defaultApiUrl = 'https://jnd-easy-accounts-api.onrender.com/api/v1';
+  static const defaultApiUrl = 'https://jnd-easy-accounts-api.vercel.app/api/v1';
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
   final ApiClient api = ApiClient(baseUrl: defaultApiUrl);
   final LocalDb local = LocalDb.instance;
@@ -35,7 +35,12 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final savedUrl = prefs.getString('api_base_url');
     if (savedUrl != null && savedUrl.isNotEmpty) {
-      api.baseUrl = savedUrl;
+      if (savedUrl.contains('jnd-easy-accounts-api.onrender.com')) {
+        api.baseUrl = defaultApiUrl;
+        await prefs.setString('api_base_url', defaultApiUrl);
+      } else {
+        api.baseUrl = savedUrl;
+      }
     }
     final token = await _secure.read(key: 'auth_token');
     final cachedUser = prefs.getString('cached_user');

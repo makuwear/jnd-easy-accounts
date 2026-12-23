@@ -32,7 +32,7 @@ jobs:
           flutter test
       - name: Build Android Release APK
         working-directory: mobile_flutter
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.onrender.com/api/v1
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.vercel.app/api/v1
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v7
         with:
@@ -54,7 +54,7 @@ jobs:
       - name: Build iOS Release App (unsigned IPA)
         working-directory: mobile_flutter
         run: |
-          flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.onrender.com/api/v1
+          flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://jnd-easy-accounts-api.vercel.app/api/v1
           mkdir -p build/ios/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
           cd build/ios/ipa && zip -r ../../../JND-Eazy-Accounts-iOS.ipa Payload
