@@ -157,13 +157,17 @@ class _AccountGroupsScreenState extends State<AccountGroupsScreen> {
               actions: [
                 IconButton(
                   icon: Image.asset('assets/icons/ic_search_black_24dp.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search, color: Colors.black)),
                   onPressed: () => setState(() => searching = true),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.list_alt),
+                  icon: const Icon(Icons.list_alt, color: Colors.black),
                   tooltip: 'All Accounts',
                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LedgerListScreen())),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.black),
+                  onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -374,8 +378,12 @@ class _LedgerListScreenState extends State<LedgerListScreen> {
               actions: [
                 IconButton(
                   icon: Image.asset('assets/icons/ic_search_black_24dp.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search, color: Colors.black)),
                   onPressed: () => setState(() => searching = true),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.black),
+                  onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -1055,19 +1063,19 @@ class _AddEditLedgerScreenState extends State<AddEditLedgerScreen> {
           IconButton(
             tooltip: 'Save',
             icon: Image.asset('assets/icons/save_button_white.png',
-                width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.save, color: Colors.white)),
+                color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.save, color: Colors.black)),
             onPressed: saving ? null : () => _save(),
           ),
           if (widget.ledger == null)
             IconButton(
               tooltip: 'Save & New',
-              icon: const Icon(Icons.library_add, color: Colors.white),
+              icon: const Icon(Icons.library_add, color: Colors.black),
               onPressed: saving ? null : () => _save(saveAndNew: true),
             ),
           IconButton(
             tooltip: 'Cancel',
             icon: Image.asset('assets/icons/close_button_white.png',
-                width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.close, color: Colors.white)),
+                color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.close, color: Colors.black)),
             onPressed: () => Navigator.pop(context),
           ),
         ],

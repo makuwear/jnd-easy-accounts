@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Exact theme colors, typography & legacy UI building blocks from
-/// EasyAccount1.1/res/values/color.xml, arrays.xml, styles.xml, and layout XMLs.
+/// Exact theme colors, typography & legacy UI building blocks matching the live
+/// EasyAccount1.1 screenshots & XML resources (actionbar_taansparent #330987A6,
+/// dashboard_menu_background #0987A6, #DCDCDC forms, white bordered cards).
 class AppTheme {
   static const Color primary = Color(0xFFB8DDD8);
   static const Color primaryDark = Color(0xFF0987A6);
@@ -9,6 +10,7 @@ class AppTheme {
   static const Color appthemePrimary = Color(0xFF009688);
   static const Color appthemePrimaryDark = Color(0xFF00796B);
   static const Color dashboardMenuBg = Color(0xFF0987A6);
+  static const Color actionBarBg = Color(0xFFCCE6EC); // @color/actionbar_taansparent over white
   static const Color actionBarTransparent = Color(0x330987A6);
   static const Color tabWidgetTeal = Color(0xFF0097A7);
   static const Color fabMenuBlue = Color(0xFF1EAAC2);
@@ -59,7 +61,7 @@ class AppTheme {
   static ThemeData build() {
     return ThemeData(
       useMaterial3: false,
-      fontFamily: 'monospace',
+      fontFamily: 'Roboto',
       primaryColor: primaryDark,
       colorScheme: const ColorScheme.light(
         primary: primaryDark,
@@ -68,14 +70,14 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: Colors.white,
       appBarTheme: const AppBarTheme(
-        backgroundColor: primaryDark,
-        foregroundColor: Colors.white,
-        elevation: 2,
+        backgroundColor: actionBarBg,
+        foregroundColor: Colors.black,
+        elevation: 1,
+        iconTheme: IconThemeData(color: Colors.black),
         titleTextStyle: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
+          fontSize: 19,
+          fontWeight: FontWeight.w500,
+          color: Colors.black,
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
@@ -87,17 +89,14 @@ class AppTheme {
           backgroundColor: primaryDark,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
-          textStyle: const TextStyle(
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.bold,
-          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       inputDecorationTheme: const InputDecorationTheme(
         border: UnderlineInputBorder(),
         focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: primaryDark, width: 2)),
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       ),
     );
   }
@@ -178,7 +177,7 @@ class LegacyDashboardTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.clip,
                           style: TextStyle(
-                            fontSize: 42,
+                            fontSize: 44,
                             height: 1.05,
                             fontWeight: FontWeight.normal,
                             color: countText != null ? Colors.white : Colors.transparent,
@@ -240,11 +239,14 @@ class LegacyFab extends StatelessWidget {
   }
 }
 
+/// Exact toolbar_main.xml (@color/actionbar_taansparent light cyan bar with black text/icons)
+/// Pass darkTheme: true for teal (#0987A6) header screens where white text/icons are used.
 class LegacyAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final String? subtitle;
   final List<Widget>? actions;
   final Widget? leading;
+  final bool darkTheme;
 
   const LegacyAppBar({
     super.key,
@@ -252,6 +254,7 @@ class LegacyAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.subtitle,
     this.actions,
     this.leading,
+    this.darkTheme = false,
   });
 
   @override
@@ -259,17 +262,25 @@ class LegacyAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bg = darkTheme ? AppTheme.primaryDark : AppTheme.actionBarBg;
+    final fg = darkTheme ? Colors.white : Colors.black;
+    final subFg = darkTheme ? Colors.white70 : Colors.black54;
+
     return AppBar(
-      backgroundColor: AppTheme.primaryDark,
+      backgroundColor: bg,
+      foregroundColor: fg,
+      elevation: 1,
+      iconTheme: IconThemeData(color: fg),
       leading: leading,
+      automaticallyImplyLeading: false,
       titleSpacing: 8,
       title: Row(
         children: [
           Image.asset(
             'assets/icons/icon4.png',
-            width: 28,
-            height: 28,
-            errorBuilder: (_, __, ___) => const Icon(Icons.account_balance, color: Colors.white),
+            width: 34,
+            height: 34,
+            errorBuilder: (_, __, ___) => Icon(Icons.account_balance, color: fg),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -281,14 +292,14 @@ class LegacyAppBar extends StatelessWidget implements PreferredSizeWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500, color: fg),
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty)
                   Text(
                     subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11.5, color: Colors.white70),
+                    style: TextStyle(fontSize: 13, color: subFg),
                   ),
               ],
             ),
@@ -300,12 +311,16 @@ class LegacyAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Exact legacy Dr/Cr & multi-currency balance string formatter matching UIHelperClass
+/// Exact legacy screenshot balance formatter:
+/// + Rs 194178 (green), - Rs 41534 (red), Nil (black)
 class LegacyBalance {
-  static String formatSigned(double val, String symbol, {int decimals = 2}) {
+  static String formatSigned(double val, String symbol, {int decimals = 3}) {
     if (val.abs() < 0.0001) return 'Nil';
-    final tag = val < 0 ? 'Dr' : 'Cr';
-    return '$symbol ${val.abs().toStringAsFixed(decimals)} $tag';
+    final sign = val < 0 ? '-' : '+';
+    final absVal = val.abs();
+    final isWhole = (absVal - absVal.roundToDouble()).abs() < 0.0001;
+    final numStr = isWhole ? absVal.round().toString() : absVal.toStringAsFixed(decimals);
+    return '$sign $symbol $numStr';
   }
 
   static Color colorFor(double val) {

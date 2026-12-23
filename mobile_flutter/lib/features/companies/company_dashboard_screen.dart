@@ -273,17 +273,18 @@ class _CompanyDashboardScreenState extends State<CompanyDashboardScreen> {
               actions: [
                 IconButton(
                   icon: Image.asset('assets/icons/ic_search_black_24dp.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search, color: Colors.black)),
                   tooltip: 'Search',
                   onPressed: () => setState(() => searching = true),
                 ),
                 IconButton(
                   icon: Image.asset('assets/icons/ic_action_refresh.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.refresh)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.refresh, color: Colors.black)),
                   tooltip: 'Refresh',
                   onPressed: _load,
                 ),
                 PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, color: Colors.black),
                   onSelected: (v) async {
                     if (v == 'about') {
                       _showAboutDialog();

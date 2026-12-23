@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -44,8 +43,7 @@ void main() {
         await loader.load();
       }
       const sdkFonts = r'C:\Users\ACER\DevTools\flutter\bin\cache\artifacts\material_fonts';
-      await loadFont('monospace', [r'C:\Windows\Fonts\consola.ttf', r'C:\Windows\Fonts\consolab.ttf']);
-      await loadFont('Roboto', ['$sdkFonts\\roboto-regular.ttf', '$sdkFonts\\roboto-bold.ttf']);
+      await loadFont('Roboto', ['$sdkFonts\\roboto-regular.ttf', '$sdkFonts\\roboto-bold.ttf', '$sdkFonts\\roboto-medium.ttf']);
       await loadFont('MaterialIcons', ['$sdkFonts\\materialicons-regular.otf']);
     });
 

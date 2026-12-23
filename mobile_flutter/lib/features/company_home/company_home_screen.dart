@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/bluetooth_printer_service.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/safe_cast.dart';
@@ -115,7 +116,7 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountGroupsScreen())).then((_) => _computeLocalStats()),
       ),
       _HomeTile(
-        'ALL VOUCHERS',
+        'VOUCHERS',
         'assets/icons/new_vouchers_icon1.png',
         Icons.receipt_long,
         count: '${stats['todays_vouchers_count'] ?? 0}',
@@ -129,13 +130,6 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StockGroupsScreen())).then((_) => _computeLocalStats()),
       ),
       _HomeTile(
-        'BOX DETAILS',
-        'assets/icons/new_vouchers_icon1.png',
-        Icons.all_inbox,
-        count: '${stats['box_count'] ?? 0}',
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoxesScreen())).then((_) => _computeLocalStats()),
-      ),
-      _HomeTile(
         'REPORT',
         'assets/icons/new_report_icon1.png',
         Icons.bar_chart,
@@ -146,6 +140,13 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         'assets/icons/settings_icon_new.png',
         Icons.settings,
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConfigurationMenuScreen())),
+      ),
+      _HomeTile(
+        'BOX DETAILS',
+        'assets/icons/new_vouchers_icon1.png',
+        Icons.all_inbox,
+        count: '${stats['box_count'] ?? 0}',
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoxesScreen())).then((_) => _computeLocalStats()),
       ),
       _HomeTile(
         'ORDER',
@@ -173,34 +174,16 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TallyScreen())),
       ),
       _HomeTile(
-        'SYNC COMPANY',
-        'assets/icons/new_account_grp_icon1.png',
-        Icons.cloud_sync,
-        onTap: () async {
-          final yes = await showDialog<bool>(
-            context: context,
-            builder: (_) => AlertDialog(
-              title: const Text('Sync Company'),
-              content: const Text('Do you want to sync your companies data?'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
-                ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes')),
-              ],
-            ),
-          );
-          if (yes == true) {
-            await app.syncNow(forceSnapshot: true);
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cloud sync: ${app.syncStatusText}')));
-            }
-          }
-        },
+        'PRINTER SETUP',
+        'assets/icons/bluetooth_print_button.png',
+        Icons.print,
+        onTap: () => BluetoothPrinterService.showPrinterDialog(context),
       ),
       _HomeTile(
-        'COMPANY USERS',
+        'SYNC & USERS',
         'assets/icons/user2.png',
-        Icons.group,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CompanyUsersScreen())),
+        Icons.cloud_sync,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRecoveryScreen())),
       ),
     ];
 
@@ -212,16 +195,16 @@ class _CompanyHomeScreenState extends State<CompanyHomeScreen> {
         actions: [
           IconButton(
             icon: app.isSyncing
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: AppTheme.primaryDark, strokeWidth: 2))
                 : Image.asset('assets/icons/ic_action_refresh.png',
-                    color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.sync)),
+                    color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.sync, color: Colors.black)),
             tooltip: 'Sync Now',
             onPressed: () => app.syncNow(forceSnapshot: true),
           ),
           IconButton(
-            icon: const Icon(Icons.cloud_done_outlined),
-            tooltip: 'Backup & Restore',
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRecoveryScreen())),
+            icon: const Icon(Icons.close, color: Colors.black),
+            tooltip: 'Close',
+            onPressed: () => Navigator.pop(context),
           ),
         ],
       ),

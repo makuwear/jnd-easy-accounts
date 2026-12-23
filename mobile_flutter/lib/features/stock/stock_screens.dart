@@ -126,13 +126,17 @@ class _StockGroupsScreenState extends State<StockGroupsScreen> {
               actions: [
                 IconButton(
                   icon: Image.asset('assets/icons/ic_search_black_24dp.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search, color: Colors.black)),
                   onPressed: () => setState(() => searching = true),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.list),
+                  icon: const Icon(Icons.list, color: Colors.black),
                   tooltip: 'All Items',
                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ItemsListScreen())),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.black),
+                  onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -167,19 +171,19 @@ class _StockGroupsScreenState extends State<StockGroupsScreen> {
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      const Text('Gross Quantity : ', style: TextStyle(fontSize: 12, color: Colors.black)),
+                      const Text('Gross Quantity : ', style: TextStyle(fontSize: 13, color: Colors.black)),
                       Text(
-                        gross.toStringAsFixed(3),
-                        style: TextStyle(fontSize: 12, color: gross < 0 ? AppTheme.debitRed : AppTheme.creditGreen, fontWeight: FontWeight.w600),
+                        '${gross >= 0 ? '+' : '-'} ${gross.abs().toStringAsFixed(3)} Gm',
+                        style: TextStyle(fontSize: 13, color: gross < 0 ? AppTheme.debitRed : AppTheme.creditGreen),
                       ),
                     ],
                   ),
                   Row(
                     children: [
-                      const Text('Nett Quantity: ', style: TextStyle(fontSize: 12, color: Colors.black)),
+                      const Text('Nett Quantity: ', style: TextStyle(fontSize: 13, color: Colors.black)),
                       Text(
-                        nett.toStringAsFixed(3),
-                        style: TextStyle(fontSize: 12, color: nett < 0 ? AppTheme.debitRed : AppTheme.creditGreen, fontWeight: FontWeight.w600),
+                        '${nett >= 0 ? '+' : '-'} ${nett.abs().toStringAsFixed(3)} Gm',
+                        style: TextStyle(fontSize: 13, color: nett < 0 ? AppTheme.debitRed : AppTheme.creditGreen),
                       ),
                     ],
                   ),
@@ -314,8 +318,12 @@ class _ItemsListScreenState extends State<ItemsListScreen> {
               actions: [
                 IconButton(
                   icon: Image.asset('assets/icons/ic_search_black_24dp.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search, color: Colors.black)),
                   onPressed: () => setState(() => searching = true),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.black),
+                  onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -360,16 +368,16 @@ class _ItemsListScreenState extends State<ItemsListScreen> {
                         const SizedBox(height: 3),
                         Row(
                           children: [
-                            const Text('Gross Quantity: ', style: TextStyle(fontSize: 12, color: Colors.black)),
-                            Text('${gross.toStringAsFixed(3)} $unit',
-                                style: TextStyle(fontSize: 12, color: gross < 0 ? AppTheme.debitRed : AppTheme.creditGreen)),
+                            const Text('Gross Quantity: ', style: TextStyle(fontSize: 13, color: Colors.black)),
+                            Text('${gross >= 0 ? '+' : '-'}${gross.abs().toStringAsFixed(3)} $unit',
+                                style: TextStyle(fontSize: 13, color: gross < 0 ? AppTheme.debitRed : AppTheme.creditGreen)),
                           ],
                         ),
                         Row(
                           children: [
-                            const Text('Nett Quantity: ', style: TextStyle(fontSize: 12, color: Colors.black)),
-                            Text('${nett.toStringAsFixed(3)} $unit',
-                                style: TextStyle(fontSize: 12, color: nett < 0 ? AppTheme.debitRed : AppTheme.creditGreen)),
+                            const Text('Nett Quantity: ', style: TextStyle(fontSize: 13, color: Colors.black)),
+                            Text('${nett >= 0 ? '+' : '-'}${nett.abs().toStringAsFixed(3)} $unit',
+                                style: TextStyle(fontSize: 13, color: nett < 0 ? AppTheme.debitRed : AppTheme.creditGreen)),
                           ],
                         ),
                       ],
@@ -553,19 +561,13 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
           IconButton(
             tooltip: 'Save',
             icon: Image.asset('assets/icons/save_button_white.png',
-                width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.save, color: Colors.white)),
+                color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.save, color: Colors.black)),
             onPressed: saving ? null : () => _save(),
           ),
-          if (widget.item == null)
-            IconButton(
-              tooltip: 'Save & New',
-              icon: const Icon(Icons.library_add, color: Colors.white),
-              onPressed: saving ? null : () => _save(saveAndNew: true),
-            ),
           IconButton(
             tooltip: 'Cancel',
             icon: Image.asset('assets/icons/close_button_white.png',
-                width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.close, color: Colors.white)),
+                color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.close, color: Colors.black)),
             onPressed: () => Navigator.pop(context),
           ),
         ],
@@ -574,7 +576,6 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
         children: [
           if (widget.isGroup) ...[
-            // Exact activity_add_edit_item_group_view.xml
             LegacyFormCard(
               padding: const EdgeInsets.all(12),
               child: TextField(
@@ -585,17 +586,161 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
               ),
             ),
           ] else ...[
-            // Card 1: Item Name*, Stock Group, Gross Quantity, Net Quantity, Rate*
+            // Card 1: Item Name* (left) + Unit* (right) matching live screenshot
+            LegacyFormCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    flex: 65,
+                    child: TextField(
+                      controller: nameCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Item Name*', labelStyle: TextStyle(color: AppTheme.primaryDark)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 35,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            const Text('Unit', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark, fontSize: 13)),
+                            const SizedBox(width: 2),
+                            Image.asset('assets/icons/star.png', width: 8, height: 8, errorBuilder: (_, __, ___) => const Text('*', style: TextStyle(color: Colors.red))),
+                          ],
+                        ),
+                        DropdownButton<String>(
+                          isExpanded: true,
+                          value: unitOptions.contains(selectedUnit) ? selectedUnit : unitOptions.first,
+                          items: unitOptions.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(),
+                          onChanged: (v) => setState(() => selectedUnit = v ?? unitOptions.first),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Card 2: Rate* (left) + Currency* (right)
+            LegacyFormCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    flex: 65,
+                    child: TextField(
+                      controller: priceCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Rate*'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 35,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            const Text('Currency', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark, fontSize: 13)),
+                            const SizedBox(width: 2),
+                            Image.asset('assets/icons/star.png', width: 8, height: 8, errorBuilder: (_, __, ___) => const Text('*', style: TextStyle(color: Colors.red))),
+                          ],
+                        ),
+                        DropdownButton<String>(
+                          isExpanded: true,
+                          value: currencyOptions.contains(selectedCurrency) ? selectedCurrency : currencyOptions.first,
+                          items: currencyOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                          onChanged: (v) => setState(() => selectedCurrency = v ?? currencyOptions.first),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Card 3: ExtraCharge Rate (left) + Currency (right)
+            if (showExtra)
+              LegacyFormCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      flex: 65,
+                      child: TextField(
+                        controller: extraRateCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'ExtraCharge Rate'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 35,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Currency', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark, fontSize: 13)),
+                          DropdownButton<String>(
+                            isExpanded: true,
+                            value: currencyOptions.contains(selectedExtraCurrency) ? selectedExtraCurrency : currencyOptions.first,
+                            items: currencyOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                            onChanged: (v) => setState(() => selectedExtraCurrency = v ?? currencyOptions.first),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            // Card 4: Gross Quantity (left) + Nett Quantity (right)
+            LegacyFormCard(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: grossStockCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (v) {
+                        if (nettStockCtrl.text.isEmpty || widget.item == null) {
+                          nettStockCtrl.text = v;
+                        }
+                      },
+                      decoration: const InputDecoration(labelText: 'Gross Quantity'),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: TextField(
+                      controller: nettStockCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Nett Quantity'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Card 5: Remark (+ Stock Group & GST when applicable)
             LegacyFormCard(
               child: Column(
                 children: [
                   TextField(
-                    controller: nameCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Item Name*'),
+                    controller: remarkCtrl,
+                    maxLines: 3,
+                    maxLength: 150,
+                    decoration: const InputDecoration(labelText: 'Remark', alignLabelWithHint: true),
                   ),
-                  const SizedBox(height: 8),
-                  if (groups.isNotEmpty)
+                  if (groups.isNotEmpty) ...[
+                    const SizedBox(height: 6),
                     DropdownButtonFormField<int>(
                       value: groups.any((g) => toIntOrNull(g['id']) == underId) ? underId : null,
                       decoration: const InputDecoration(labelText: 'Stock Group'),
@@ -605,125 +750,24 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
                       ],
                       onChanged: (v) => setState(() => underId = v),
                     ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: grossStockCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (v) {
-                      if (nettStockCtrl.text.isEmpty || widget.item == null) {
-                        nettStockCtrl.text = v;
-                      }
-                    },
-                    decoration: const InputDecoration(labelText: 'Gross Quantity'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: nettStockCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Net Quantity'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: priceCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Rate*'),
-                  ),
-                ],
-              ),
-            ),
-
-            // Card 2: Unit * Spinner
-            LegacyFormCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('Unit', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
-                      const SizedBox(width: 4),
-                      Image.asset('assets/icons/star.png', width: 9, height: 9, errorBuilder: (_, __, ___) => const Text('*', style: TextStyle(color: Colors.red))),
-                    ],
-                  ),
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: unitOptions.contains(selectedUnit) ? selectedUnit : unitOptions.first,
-                    items: unitOptions.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(),
-                    onChanged: (v) => setState(() => selectedUnit = v ?? unitOptions.first),
-                  ),
-                ],
-              ),
-            ),
-
-            // Card 3: Currency * Spinner
-            LegacyFormCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('Currency', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
-                      const SizedBox(width: 4),
-                      Image.asset('assets/icons/star.png', width: 9, height: 9, errorBuilder: (_, __, ___) => const Text('*', style: TextStyle(color: Colors.red))),
-                    ],
-                  ),
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: currencyOptions.contains(selectedCurrency) ? selectedCurrency : currencyOptions.first,
-                    items: currencyOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                    onChanged: (v) => setState(() => selectedCurrency = v ?? currencyOptions.first),
-                  ),
-                ],
-              ),
-            ),
-
-            if (showExtra) ...[
-              // Card 4: ExtraCharge Rate + Currency Spinner
-              LegacyFormCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: extraRateCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'ExtraCharge Rate'),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text('Extra Charge Currency', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
-                    DropdownButton<String>(
-                      isExpanded: true,
-                      value: currencyOptions.contains(selectedExtraCurrency) ? selectedExtraCurrency : currencyOptions.first,
-                      items: currencyOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                      onChanged: (v) => setState(() => selectedExtraCurrency = v ?? currencyOptions.first),
+                  ],
+                  if (enableGst) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: hsnCtrl, decoration: const InputDecoration(labelText: 'HSN / SAC Code'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: taxRateCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: 'Tax Rate (%)'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ),
-            ],
-
-            if (enableGst)
-              LegacyFormCard(
-                child: Row(
-                  children: [
-                    Expanded(child: TextField(controller: hsnCtrl, decoration: const InputDecoration(labelText: 'HSN / SAC Code'))),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: taxRateCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'Tax Rate (%)'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Card 5: Remark
-            LegacyFormCard(
-              child: TextField(
-                controller: remarkCtrl,
-                maxLines: 4,
-                maxLength: 150,
-                decoration: const InputDecoration(labelText: 'Remark', alignLabelWithHint: true),
+                ],
               ),
             ),
           ],

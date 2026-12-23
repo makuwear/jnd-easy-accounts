@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/bluetooth_printer_service.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/safe_cast.dart';
@@ -132,9 +133,9 @@ class VoucherSpeedDialFab extends StatelessWidget {
       ('Purchase', 'assets/icons/purchase1.png', Icons.shopping_bag),
       ('Receipt', 'assets/icons/receipt1.png', Icons.call_received),
       ('Payment', 'assets/icons/payment1.png', Icons.payment),
+      if (showBhav) ('Bhav', 'assets/icons/transferfilter1.png', Icons.swap_horiz),
       ('Sale Return', 'assets/icons/salereturn1.png', Icons.keyboard_return),
       ('Purchase Return', 'assets/icons/purchasereturn1.png', Icons.assignment_return),
-      if (showBhav) ('Bhav', 'assets/icons/transferfilter1.png', Icons.swap_horiz),
     ];
 
     return Column(
@@ -149,14 +150,15 @@ class VoucherSpeedDialFab extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Material(
-                    color: Colors.white,
+                    color: AppTheme.primaryDark,
                     elevation: 3,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(14),
                     child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
                       onTap: () => onSelectType(a.$1),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        child: Text(a.$1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black)),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        child: Text(a.$1, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.white)),
                       ),
                     ),
                   ),
@@ -290,7 +292,7 @@ class VoucherLegacyRowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final type = (voucher['type'] ?? '').toString();
     final partyName = (voucher['party_ledger']?['name'] ?? '').toString();
-    final title = showPartyName && partyName.isNotEmpty ? '$type - $partyName' : type;
+    final title = showPartyName && partyName.isNotEmpty ? '$type: $partyName' : type;
     final isFrozen = toBool(voucher['is_freeze']);
     final amt = toDouble(voucher['amount_currency1']);
     final isDebitParty = type == 'Sales' || type == 'Payment' || type == 'Purchase Return';
@@ -362,6 +364,8 @@ class VoucherLegacyRowTile extends StatelessWidget {
                         ),
                       if (hasAttachment)
                         Image.asset('assets/icons/ic_action_attachments.png', width: 16, height: 16, errorBuilder: (_, __, ___) => const SizedBox()),
+                      if (!hasAttachment && !hasItems && !hasReturnItems && !hasBhav && !hasTax)
+                        const Icon(Icons.dehaze, size: 16, color: Colors.black26),
                       if (isFrozen)
                         const Padding(
                           padding: EdgeInsets.only(left: 4),
@@ -499,19 +503,22 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
             )
           : LegacyAppBar(
               title: (app.activeCompany?['name'] ?? '').toString(),
-              subtitle: 'All Vouchers • $typeFilter (${vouchers.length})',
+              subtitle: "${dateFilter == 'today' ? "Today's Vouchers" : dateFilter} - $typeFilter - ${freezeFilter.toUpperCase()}",
+              leading: Builder(
+                builder: (ctx) => IconButton(
+                  icon: const Icon(Icons.menu, color: Colors.black),
+                  onPressed: () => Scaffold.of(ctx).openDrawer(),
+                ),
+              ),
               actions: [
                 IconButton(
                   icon: Image.asset('assets/icons/ic_search_black_24dp.png',
-                      color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search)),
+                      color: Colors.black, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.search, color: Colors.black)),
                   onPressed: () => setState(() => searching = true),
                 ),
                 IconButton(
-                  icon: app.isSyncing
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : Image.asset('assets/icons/ic_action_refresh.png',
-                          color: Colors.white, width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.sync)),
-                  onPressed: () => app.syncNow(),
+                  icon: const Icon(Icons.close, color: Colors.black),
+                  onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -944,27 +951,72 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
     }
 
     if (printAfter && mounted) {
-      final doc = pw.Document();
-      doc.addPage(
-        pw.Page(
-          build: (_) => pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Text('${app.activeCompany?['name'] ?? 'Eazy Accounts'}', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-              pw.Text('$voucherType • $taxMode'),
-              pw.Text('Account: ${partyObj['name']}  |  Date: ${app.formatDate(voucherDate.toIso8601String())}'),
-              pw.Divider(),
-              ...combinedItems.map((it) => pw.Text('${it['item_name']}: ${it['quantity']} x ${it['rate1']} = ${it['total1']}')),
-              pw.Divider(),
-              pw.Text('Voucher Total: ${app.currencySymbol} ${computedGrandTotal.toStringAsFixed(2)}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            ],
-          ),
-        ),
-      );
-      await Printing.layoutPdf(onLayout: (_) async => doc.save());
+      await _printReceiptPdfOrBluetooth(app, partyObj, combinedItems);
     }
 
     if (mounted) Navigator.pop(context, true);
+  }
+
+  Future<void> _printReceiptPdfOrBluetooth(
+    AppState app,
+    Map<String, dynamic> partyObj,
+    List<Map<String, dynamic>> combinedItems, {
+    bool preferBluetooth = false,
+  }) async {
+    final isDebitParty = voucherType == 'Sales' || voucherType == 'Payment' || voucherType == 'Purchase Return';
+    final oldBal = toDouble(partyObj['current_balance_currency1']);
+    final signedDelta = isDebitParty ? -computedGrandTotal : computedGrandTotal;
+    final closingBal = oldBal + signedDelta;
+
+    if (preferBluetooth) {
+      final bytes = BluetoothPrinterService.buildVoucherReceiptBytes(
+        app: app,
+        voucherType: voucherType,
+        partyName: (partyObj['name'] ?? 'Party').toString(),
+        date: voucherDate,
+        items: lineItems,
+        returnItems: returnItems,
+        totalAmount: signedDelta,
+        taxAmount: appliedTaxTotal,
+        discountAmount: discountVal,
+        oldBal: oldBal,
+        closingBal: closingBal,
+        note: noteCtrl.text,
+      );
+      if (await BluetoothPrinterService.isConnected()) {
+        try {
+          await BluetoothPrinterService.printEscPos(bytes);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Receipt printed to Bluetooth printer!')));
+          }
+          return;
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      final printed = await BluetoothPrinterService.showPrinterDialog(context, receiptBytes: bytes);
+      if (printed || !mounted) return;
+    }
+
+    final doc = pw.Document();
+    doc.addPage(
+      pw.Page(
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text('${app.activeCompany?['name'] ?? 'Eazy Accounts'}', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+            pw.Text('$voucherType • $taxMode'),
+            pw.Text('Account: ${partyObj['name']}  |  Date: ${app.formatDate(voucherDate.toIso8601String())}'),
+            pw.Divider(),
+            ...combinedItems.map((it) => pw.Text('${it['item_name']}: ${it['quantity']} x ${it['rate1']} = ${it['total1']}')),
+            pw.Divider(),
+            pw.Text('Voucher Total: ${LegacyBalance.formatSigned(signedDelta, app.currencySymbol)}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+            pw.Text('Old Bal: ${LegacyBalance.formatSigned(oldBal, app.currencySymbol)}'),
+            pw.Text('Closing Bal: ${LegacyBalance.formatSigned(closingBal, app.currencySymbol)}'),
+          ],
+        ),
+      ),
+    );
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
   }
 
   /// Exact collapsible #0987a6 accordion header bar from activity_add_and_edit_voucher.xml
@@ -1100,7 +1152,12 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                   onTap: onAdd,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-                    child: Text(addLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.cellBorder, fontWeight: FontWeight.bold, fontSize: 13)),
+                    child: Text(
+                      addLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppTheme.cellBorder, fontWeight: FontWeight.w600, fontSize: 14, decoration: TextDecoration.underline),
+                    ),
                   ),
                 ),
               ),
@@ -1109,7 +1166,17 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                   onTap: onRemove,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-                    child: Text(removeLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: selectedIndex != null ? Colors.red : Colors.grey, fontWeight: FontWeight.bold, fontSize: 13)),
+                    child: Text(
+                      removeLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selectedIndex != null ? Colors.red : AppTheme.cellBorder,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1139,50 +1206,98 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          // Exact 110dp custom #0987a6 Toolbar from activity_add_and_edit_voucher.xml
+          // Exact 110dp custom #0987a6 Toolbar matching live Add Sales Voucher screenshot
           Container(
             color: AppTheme.primaryDark,
-            padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 6, left: 12, right: 8, bottom: 8),
+            padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 6, left: 10, right: 6, bottom: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Image.asset('assets/icons/icon4.png', width: 26, height: 26, errorBuilder: (_, __, ___) => const SizedBox()),
+                    Image.asset('assets/icons/icon4.png', width: 32, height: 32, errorBuilder: (_, __, ___) => const SizedBox()),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          value: voucherType,
-                          dropdownColor: AppTheme.primaryDark,
-                          iconEnabledColor: Colors.white,
-                          style: const TextStyle(fontFamily: 'monospace', color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
-                          items: const [
-                            'Sales',
-                            'Purchase',
-                            'Receipt',
-                            'Payment',
-                            'Sale Return',
-                            'Purchase Return',
-                            'Bhav',
-                          ].map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis))).toList(),
-                          onChanged: (v) {
-                            if (v != null) setState(() => voucherType = v);
-                          },
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (app.activeCompany?['name'] ?? '').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w500),
+                          ),
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              isDense: true,
+                              value: voucherType,
+                              dropdownColor: AppTheme.primaryDark,
+                              iconEnabledColor: Colors.white70,
+                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                              items: const [
+                                'Sales',
+                                'Purchase',
+                                'Receipt',
+                                'Payment',
+                                'Sale Return',
+                                'Purchase Return',
+                                'Bhav',
+                              ].map((t) => DropdownMenuItem(value: t, child: Text('${widget.existing == null ? "Add" : "Edit"} $t Voucher', overflow: TextOverflow.ellipsis))).toList(),
+                              onChanged: (v) {
+                                if (v != null) setState(() => voucherType = v);
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                       padding: const EdgeInsets.all(4),
-                      tooltip: 'Bluetooth Print / PDF',
-                      icon: Image.asset('assets/icons/bluetooth_print_button.png',
-                          width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.print, color: Colors.white, size: 20)),
-                      onPressed: saving ? null : () => _save(printAfter: true),
+                      tooltip: 'Scan Barcode Item',
+                      icon: Image.asset('assets/icons/qr_code_scan_icon.png',
+                          width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_scanner, color: Colors.white, size: 20)),
+                      onPressed: () async {
+                        final bc = await Navigator.push<Map<String, dynamic>>(
+                          context,
+                          MaterialPageRoute(builder: (_) => const BarcodeScanScreen(selectMode: true)),
+                        );
+                        if (bc != null) {
+                          setState(() {
+                            scannedBarcodeIds.add(toInt(bc['id']));
+                            lineItems.add({
+                              'item_id': null,
+                              'item_name': '${bc['product_name']} [${bc['product_code']}]',
+                              'quantity': toDouble(bc['net_wt']),
+                              'less_quantity': toDouble(bc['stone_wt']),
+                              'rate1': 0.0,
+                              'extra_charge_rate1': 0.0,
+                              'total1': 0.0,
+                              'unit_display_name': 'gm',
+                              'tax_rate': 0.0,
+                            });
+                            showItemSection = true;
+                            _syncAmountFromItems();
+                          });
+                        }
+                      },
                     ),
                     IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                      padding: const EdgeInsets.all(4),
+                      tooltip: 'Bluetooth Receipt Printer',
+                      icon: Image.asset('assets/icons/bluetooth_print_button.png',
+                          width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.bluetooth, color: Colors.white, size: 20)),
+                      onPressed: () => _printReceiptPdfOrBluetooth(
+                        app,
+                        Map<String, dynamic>.from(partyObj ?? {'name': partySearchCtrl.text.isEmpty ? 'Party' : partySearchCtrl.text, 'current_balance_currency1': 0}),
+                        [...lineItems, ...returnItems],
+                        preferBluetooth: true,
+                      ),
+                    ),
+                    IconButton(
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                       padding: const EdgeInsets.all(4),
                       tooltip: 'Save',
                       icon: Image.asset('assets/icons/save_button_white.png',
@@ -1190,15 +1305,15 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                       onPressed: saving ? null : () => _save(),
                     ),
                     IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                       padding: const EdgeInsets.all(4),
-                      tooltip: 'Share',
+                      tooltip: 'Share / PDF',
                       icon: Image.asset('assets/icons/share_button_white.png',
                           width: 22, height: 22, errorBuilder: (_, __, ___) => const Icon(Icons.share, color: Colors.white, size: 20)),
                       onPressed: saving ? null : () => _save(printAfter: true),
                     ),
                     IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                       padding: const EdgeInsets.all(4),
                       tooltip: 'Close',
                       icon: Image.asset('assets/icons/close_button_white.png',
@@ -1207,50 +1322,42 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                     ),
                   ],
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        (app.activeCompany?['name'] ?? '').toString(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                      ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(3),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: taxMode,
-                          dropdownColor: AppTheme.primaryDark,
-                          iconEnabledColor: Colors.white,
-                          isDense: true,
-                          style: const TextStyle(fontFamily: 'monospace', color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-                          items: const ['On Approval', 'On Estimate']
-                              .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() {
-                                taxMode = v;
-                                if (v == 'On Estimate') {
-                                  showTaxSection = true;
-                                  if (!cgstChecked && !sgstChecked && !igstChecked) {
-                                    cgstChecked = true;
-                                    sgstChecked = true;
-                                  }
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: taxMode,
+                        dropdownColor: AppTheme.primaryDark,
+                        iconEnabledColor: Colors.white,
+                        isDense: true,
+                        style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                        items: const ['On Approval', 'On Estimate']
+                            .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              taxMode = v;
+                              if (v == 'On Estimate') {
+                                showTaxSection = true;
+                                if (!cgstChecked && !sgstChecked && !igstChecked) {
+                                  cgstChecked = true;
+                                  sgstChecked = true;
                                 }
-                              });
-                            }
-                          },
-                        ),
+                              }
+                            });
+                          }
+                        },
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -1522,10 +1629,10 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
                         const SizedBox(height: 8),
                       ],
 
-                      // 5. Receipt/Payment Accordion (for Sales/Purchase)
+                      // 5. Receipt / Payment Accordion (exact screenshot title)
                       if (voucherType == 'Sales' || voucherType == 'Purchase') ...[
                         _accordionHeader(
-                          title: 'Receipt/Payment',
+                          title: voucherType == 'Sales' ? 'Receipt' : 'Payment',
                           rightSummary: receiptPayAmtCtrl.text.isEmpty ? 'Nil' : '$sym ${receiptPayAmtCtrl.text}',
                           expanded: showReceiptPaySection,
                           onTap: () => setState(() => showReceiptPaySection = !showReceiptPaySection),
@@ -1598,10 +1705,10 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
 
                       const SizedBox(height: 8),
 
-                      // 7. Tax Details Accordion (when EnableGST == Yes)
+                      // 7. GST Accordion (when EnableGST == Yes)
                       if (enableGst) ...[
                         _accordionHeader(
-                          title: 'Tax Details',
+                          title: 'GST',
                           rightSummary: appliedTaxTotal == 0 ? 'Nil' : '$sym ${appliedTaxTotal.toStringAsFixed(2)}',
                           expanded: showTaxSection,
                           onTap: () => setState(() => showTaxSection = !showTaxSection),

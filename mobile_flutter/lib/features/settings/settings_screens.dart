@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/bluetooth_printer_service.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/safe_cast.dart';
@@ -43,6 +44,7 @@ class ConfigurationMenuScreen extends StatelessWidget {
       }),
       ('Date Format & Mode', Icons.calendar_today, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DateAndDisplayStringsScreen()))),
       ('Units & Precision', Icons.straighten, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UnitsListScreen()))),
+      ('Bluetooth Receipt Printer', Icons.bluetooth_connected, () => BluetoothPrinterService.showPrinterDialog(context)),
       ('Company Users & Access', Icons.people, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CompanyUsersScreen()))),
       ('Subscription & Payments', Icons.payment, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentSubscriptionScreen()))),
     ];
