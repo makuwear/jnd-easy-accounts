@@ -16,8 +16,9 @@ let baseIniPath = path.join(phpBinDir, 'php.ini');
 
 // Restore @libphp/almalinux-9-v85 if an earlier build trimmed binaries before caching node_modules
 if (!fs.existsSync(phpBin) || !fs.existsSync(composerBin)) {
-  console.log('Restoring @libphp/almalinux-9-v85 binaries from npm...');
-  execFileSync('npm', ['install', '--no-save', '--force', '@libphp/almalinux-9-v85'], {
+  console.log('Removing incomplete cached @libphp/almalinux-9-v85 and reinstalling...');
+  fs.rmSync(libPhpDir, { recursive: true, force: true });
+  execFileSync('npm', ['install', '--no-save', '@libphp/almalinux-9-v85'], {
     cwd: rootDir,
     stdio: 'inherit',
   });
