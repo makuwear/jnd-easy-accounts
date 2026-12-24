@@ -126,11 +126,13 @@ class VoucherPostingService
                 ]);
             }
 
-            // Double-entry sign convention matching legacy EasyAccount:
-            // Sales / Payment / Purchase Return => party is debited (-), counter ledger is credited (+)
-            // Purchase / Receipt / Sale Return => party is credited (+), counter ledger is debited (-)
+            // Double-entry sign convention matching legacy EasyAccount DB (Short_Debit='+', Short_Credit='-'):
+            // Sales / Payment / Purchase Return => party is debited (+), counter ledger is credited (-)
+            // Purchase / Receipt / Sale Return => party is credited (-), counter ledger is debited (+)
+            // Transfer / Bhav => direct bhav amounts on party without counter reversal
+            $isTransfer = in_array($type, ['Transfer', 'Bhav'], true);
             $isDebitParty = in_array($type, ['Sales', 'Payment', 'Purchase Return'], true);
-            $partySign = $isDebitParty ? -1 : 1;
+            $partySign = $isTransfer ? 1 : ($isDebitParty ? 1 : -1);
             $counterSign = -$partySign;
 
             VoucherEntry::create([
@@ -140,10 +142,10 @@ class VoucherPostingService
                 'amount_currency1' => $partySign * $amt1,
                 'amount_currency2' => $partySign * $amt2,
                 'amount_currency3' => $partySign * $amt3,
-                'entry_type' => 'Amount',
+                'entry_type' => $isTransfer ? 'Transfer' : 'Amount',
             ]);
 
-            if ($voucherLedgerId) {
+            if (! $isTransfer && $voucherLedgerId) {
                 VoucherEntry::create([
                     'company_id' => $company->id,
                     'voucher_id' => $voucher->id,

@@ -52,7 +52,7 @@ class VoucherController extends Controller
         /** @var Company $company */
         $company = $request->attributes->get('company');
         $data = $request->validate([
-            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return,Bhav',
+            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return,Bhav,Transfer',
             'voucher_number' => 'nullable|string|max:40',
             'voucher_date' => 'required|date',
             'party_ledger_id' => 'required|integer',
@@ -106,7 +106,7 @@ class VoucherController extends Controller
         }
 
         $data = $request->validate([
-            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return,Bhav',
+            'type' => 'required|in:Sales,Purchase,Payment,Receipt,Sale Return,Purchase Return,Bhav,Transfer',
             'voucher_number' => 'nullable|string|max:40',
             'voucher_date' => 'required|date',
             'party_ledger_id' => 'required|integer',

@@ -40,7 +40,7 @@ jobs:
           path: mobile_flutter/build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2

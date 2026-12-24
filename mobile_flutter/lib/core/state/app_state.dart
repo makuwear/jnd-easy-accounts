@@ -571,9 +571,15 @@ class AppState extends ChangeNotifier {
     return val.toLowerCase() == 'yes' || val == 'true' || val == '1';
   }
 
-  String get currencySymbol => (activeCompany?['currency_symbol'] ?? '₹').toString();
+  String get currencySymbol => (activeCompany?['currency_symbol'] ?? companyConfig['SC1'] ?? '₹').toString();
 
-  int get decimalPrecision => toInt(activeCompany?['decimal_precision'], 2);
+  int get decimalPrecision => toInt(activeCompany?['decimal_precision'] ?? companyConfig['D1'], 2);
+
+  int get currencyDecimals => decimalPrecision;
+
+  String get currency2Symbol => (activeCompany?['currency2_symbol'] ?? companyConfig['SC2'] ?? 'Fn').toString();
+
+  int get currency2Decimals => toInt(companyConfig['D2'], 3);
 
   String get dateFormatPattern {
     final raw = companyConfig['DateFormat'] ?? activeCompany?['date_format'] ?? 'yyyy-MM-dd';
@@ -597,7 +603,7 @@ class AppState extends ChangeNotifier {
     final dr = companyConfig['Short_Debit'] ?? '+';
     final cr = companyConfig['Short_Credit'] ?? '-';
     final pos = companyConfig['Short_DrCr_Position'] ?? 'Prefix';
-    final tag = numVal < 0 ? dr : cr;
+    final tag = numVal < 0 ? cr : dr;
     if (pos == 'Suffix') return '$currencySymbol $absVal $tag';
     return '$tag $currencySymbol $absVal';
   }

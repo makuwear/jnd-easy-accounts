@@ -41,13 +41,20 @@ class VoucherFilterDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget itemRow(String label, String asset, IconData fallback, bool selected, VoidCallback onTap) {
+      final tint = selected ? const Color(0xFF9AC9D4) : Colors.black87;
+      final iconTint = selected ? const Color(0xFF9AC9D4) : Colors.black54;
       return ListTile(
         dense: true,
-        selected: selected,
-        selectedTileColor: AppTheme.primary.withValues(alpha: 0.35),
-        leading: Image.asset(asset, width: 22, height: 22, errorBuilder: (_, __, ___) => Icon(fallback, size: 20, color: AppTheme.primaryDark)),
-        title: Text(label, style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
-        trailing: selected ? const Icon(Icons.check, size: 18, color: AppTheme.primaryDark) : null,
+        visualDensity: const VisualDensity(vertical: -1),
+        leading: Image.asset(
+          asset,
+          width: 22,
+          height: 22,
+          color: iconTint,
+          colorBlendMode: BlendMode.modulate,
+          errorBuilder: (_, __, ___) => Icon(fallback, size: 20, color: iconTint),
+        ),
+        title: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: tint)),
         onTap: () {
           Navigator.pop(context);
           onTap();
@@ -56,53 +63,48 @@ class VoucherFilterDrawer extends StatelessWidget {
     }
 
     return Drawer(
+      backgroundColor: Colors.white,
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
-          DrawerHeader(
-            decoration: const BoxDecoration(color: AppTheme.primaryDark),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Image.asset('assets/icons/icon4.png', width: 40, height: 40, errorBuilder: (_, __, ___) => const Icon(Icons.account_balance, color: Colors.white, size: 36)),
-                const SizedBox(height: 8),
-                Text(companyName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                const Text('Voucher Filters', style: TextStyle(color: Colors.white70, fontSize: 12)),
-              ],
+          Container(
+            width: double.infinity,
+            color: AppTheme.primaryDark,
+            padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 18, 16, 14),
+            child: Text(
+              companyName,
+              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w400),
             ),
           ),
           const Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text('Date Range', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark, fontSize: 12)),
+            padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
+            child: Text('Date Range', style: TextStyle(fontWeight: FontWeight.w500, color: Colors.black54, fontSize: 14)),
           ),
           itemRow("Today's Vouchers", 'assets/icons/ic_todays_voucher_blue.png', Icons.today, dateFilter == 'today', () => onDateChanged('today')),
           if (onPickCustomDateRange != null)
-            itemRow('Date Range', 'assets/icons/daterange_blue.png', Icons.date_range, dateFilter == 'range', onPickCustomDateRange!),
-          itemRow('Last 30 Days', 'assets/icons/thirtydays_blue.png', Icons.calendar_view_month, dateFilter == '30d', () => onDateChanged('30d')),
-          itemRow('Last 6 Months', 'assets/icons/sixmonths_blue.png', Icons.calendar_today, dateFilter == '6m', () => onDateChanged('6m')),
-          itemRow('Last Year', 'assets/icons/lastyear_blue.png', Icons.event_note, dateFilter == '1y', () => onDateChanged('1y')),
-          itemRow('All Dates', 'assets/icons/all_blue.png', Icons.all_inclusive, dateFilter == 'all', () => onDateChanged('all')),
-          const Divider(),
+            itemRow('Date Range', 'assets/icons/daterange_blue.png', Icons.schedule, dateFilter == 'all' || dateFilter == 'range', onPickCustomDateRange!),
+          itemRow('Last 30 Days', 'assets/icons/thirtydays_blue.png', Icons.history, dateFilter == '30d', () => onDateChanged('30d')),
+          itemRow('Last 6 Months', 'assets/icons/sixmonths_blue.png', Icons.sync, dateFilter == '6m', () => onDateChanged('6m')),
+          itemRow('Last Year', 'assets/icons/lastyear_blue.png', Icons.restore, dateFilter == '1y', () => onDateChanged('1y')),
+          const Divider(height: 16),
           const Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Text('Voucher Type', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark, fontSize: 12)),
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Text('Voucher Type', style: TextStyle(fontWeight: FontWeight.w500, color: Colors.black54, fontSize: 14)),
           ),
-          itemRow('All', 'assets/icons/all_blue.png', Icons.list, typeFilter == 'ALL', () => onTypeChanged('ALL')),
+          itemRow('All', 'assets/icons/all_blue.png', Icons.done_all, typeFilter == 'ALL', () => onTypeChanged('ALL')),
           itemRow('Sales', 'assets/icons/sale.png', Icons.point_of_sale, typeFilter == 'Sales', () => onTypeChanged('Sales')),
-          itemRow('Purchase', 'assets/icons/purchase.png', Icons.shopping_bag, typeFilter == 'Purchase', () => onTypeChanged('Purchase')),
-          itemRow('Receipt', 'assets/icons/receipt.png', Icons.call_received, typeFilter == 'Receipt', () => onTypeChanged('Receipt')),
+          itemRow('Purchase', 'assets/icons/purchase.png', Icons.shopping_cart, typeFilter == 'Purchase', () => onTypeChanged('Purchase')),
+          itemRow('Receipt', 'assets/icons/receipt.png', Icons.receipt_long, typeFilter == 'Receipt', () => onTypeChanged('Receipt')),
           itemRow('Payment', 'assets/icons/payment.png', Icons.payment, typeFilter == 'Payment', () => onTypeChanged('Payment')),
           itemRow('Purchase Return', 'assets/icons/purchasereturn.png', Icons.assignment_return, typeFilter == 'Purchase Return', () => onTypeChanged('Purchase Return')),
           itemRow('Sale Return', 'assets/icons/salereturn.png', Icons.keyboard_return, typeFilter == 'Sale Return', () => onTypeChanged('Sale Return')),
-          if (showBhav)
-            itemRow('Bhav', 'assets/icons/transferfilter.png', Icons.swap_horiz, typeFilter == 'Bhav', () => onTypeChanged('Bhav')),
-          const Divider(),
+          itemRow('Transfer', 'assets/icons/transferfilter.png', Icons.swap_horiz, typeFilter == 'Transfer' || typeFilter == 'Bhav', () => onTypeChanged('Transfer')),
+          const Divider(height: 16),
           const Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Text('Freezed Type', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryDark, fontSize: 12)),
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Text('Freezed Type', style: TextStyle(fontWeight: FontWeight.w500, color: Colors.black54, fontSize: 14)),
           ),
-          itemRow('All', 'assets/icons/all_blue.png', Icons.all_inclusive, freezeFilter == 'all', () => onFreezeChanged('all')),
+          itemRow('All', 'assets/icons/all_blue.png', Icons.done_all, freezeFilter == 'all', () => onFreezeChanged('all')),
           itemRow('Freezed', 'assets/icons/lock.png', Icons.lock, freezeFilter == 'freezed', () => onFreezeChanged('freezed')),
           itemRow('Unfreezed', 'assets/icons/unlock.png', Icons.lock_open, freezeFilter == 'unfreezed', () => onFreezeChanged('unfreezed')),
         ],
@@ -133,7 +135,7 @@ class VoucherSpeedDialFab extends StatelessWidget {
       ('Purchase', 'assets/icons/purchase1.png', Icons.shopping_bag),
       ('Receipt', 'assets/icons/receipt1.png', Icons.call_received),
       ('Payment', 'assets/icons/payment1.png', Icons.payment),
-      if (showBhav) ('Bhav', 'assets/icons/transferfilter1.png', Icons.swap_horiz),
+      if (showBhav) ('Transfer', 'assets/icons/transferfilter1.png', Icons.swap_horiz),
       ('Sale Return', 'assets/icons/salereturn1.png', Icons.keyboard_return),
       ('Purchase Return', 'assets/icons/purchasereturn1.png', Icons.assignment_return),
     ];
@@ -295,8 +297,16 @@ class VoucherLegacyRowTile extends StatelessWidget {
     final title = showPartyName && partyName.isNotEmpty ? '$type: $partyName' : type;
     final isFrozen = toBool(voucher['is_freeze']);
     final amt = toDouble(voucher['amount_currency1']);
+    final amt2 = toDouble(voucher['amount_currency2']);
+    final isTransfer = type == 'Transfer' || type == 'Bhav';
     final isDebitParty = type == 'Sales' || type == 'Payment' || type == 'Purchase Return';
-    final signedVal = isDebitParty ? -amt.abs() : amt.abs();
+    final signedVal = isTransfer ? amt : (isDebitParty ? amt.abs() : -amt.abs());
+    final displayAmount = (signedVal.abs() < 0.0001 && amt2.abs() >= 0.0001)
+        ? LegacyBalance.formatSigned(amt2, app.currency2Symbol, decimals: app.currency2Decimals)
+        : LegacyBalance.formatSigned(signedVal, app.currencySymbol, decimals: app.currencyDecimals);
+    final displayColor = (signedVal.abs() < 0.0001 && amt2.abs() >= 0.0001)
+        ? LegacyBalance.colorFor(amt2)
+        : LegacyBalance.colorFor(signedVal);
 
     final hasItems = (voucher['items'] as List? ?? []).any((e) => !toBool((e as Map?)?['is_return']));
     final hasReturnItems = (voucher['items'] as List? ?? []).any((e) => toBool((e as Map?)?['is_return']));
@@ -336,8 +346,8 @@ class VoucherLegacyRowTile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    LegacyBalance.formatSigned(signedVal, app.currencySymbol),
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: LegacyBalance.colorFor(signedVal)),
+                    displayAmount,
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: displayColor),
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -443,7 +453,13 @@ class _AllVouchersScreenState extends State<AllVouchersScreen> {
     final showBhav = app.isFeatureEnabled('ShowBhavInVoucher');
 
     final vouchers = allVouchers.where((v) {
-      if (typeFilter != 'ALL' && v['type'] != typeFilter) return false;
+      if (typeFilter != 'ALL') {
+        if (typeFilter == 'Transfer') {
+          if (v['type'] != 'Transfer' && v['type'] != 'Bhav') return false;
+        } else if (v['type'] != typeFilter) {
+          return false;
+        }
+      }
       if (freezeFilter == 'freezed' && !toBool(v['is_freeze'])) return false;
       if (freezeFilter == 'unfreezed' && toBool(v['is_freeze'])) return false;
       if (search.trim().isNotEmpty) {
@@ -691,7 +707,7 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
     voucherType = widget.existing?['type']?.toString() ?? widget.initialType;
     showAmountSection = voucherType == 'Receipt' || voucherType == 'Payment';
     showItemSection = voucherType == 'Sales' || voucherType == 'Purchase' || voucherType == 'Sale Return' || voucherType == 'Purchase Return';
-    showBhavSection = voucherType == 'Bhav';
+    showBhavSection = voucherType == 'Bhav' || voucherType == 'Transfer';
 
     if (widget.existing != null) {
       final ex = widget.existing!;
@@ -963,9 +979,10 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
     List<Map<String, dynamic>> combinedItems, {
     bool preferBluetooth = false,
   }) async {
+    final isTransfer = voucherType == 'Transfer' || voucherType == 'Bhav';
     final isDebitParty = voucherType == 'Sales' || voucherType == 'Payment' || voucherType == 'Purchase Return';
     final oldBal = toDouble(partyObj['current_balance_currency1']);
-    final signedDelta = isDebitParty ? -computedGrandTotal : computedGrandTotal;
+    final signedDelta = isTransfer ? computedGrandTotal : (isDebitParty ? computedGrandTotal : -computedGrandTotal);
     final closingBal = oldBal + signedDelta;
 
     if (preferBluetooth) {
@@ -1198,8 +1215,9 @@ class _AddEditVoucherScreenState extends State<AddEditVoucherScreen> {
         ? null
         : ledgers.where((l) => toIntOrNull(l['id']) == partyLedgerId).firstOrNull;
     final oldBal = toDouble(partyObj?['current_balance_currency1']);
+    final isTransfer = voucherType == 'Transfer' || voucherType == 'Bhav';
     final isDebitParty = voucherType == 'Sales' || voucherType == 'Payment' || voucherType == 'Purchase Return';
-    final signedDelta = isDebitParty ? -computedGrandTotal : computedGrandTotal;
+    final signedDelta = isTransfer ? computedGrandTotal : (isDebitParty ? computedGrandTotal : -computedGrandTotal);
     final closingBal = oldBal + signedDelta;
 
     return Scaffold(

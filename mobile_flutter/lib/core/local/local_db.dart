@@ -272,8 +272,10 @@ class LocalDb {
       final amt = toDouble(v['amount_currency1']);
       final amt2 = toDouble(v['amount_currency2']);
       final amt3 = toDouble(v['amount_currency3']);
+      final isTransfer = type == 'Transfer' || type == 'Bhav';
       final isDebitParty = type == 'Sales' || type == 'Payment' || type == 'Purchase Return';
-      final partySign = isDebitParty ? -1.0 : 1.0;
+      final partySign = isTransfer ? 1.0 : (isDebitParty ? 1.0 : -1.0);
+      final stockSign = isDebitParty ? -1.0 : 1.0;
 
       final pId = toIntOrNull(v['party_ledger_id']);
       if (pId != null) {
@@ -282,7 +284,7 @@ class LocalDb {
         ledgerDelta3[pId] = (ledgerDelta3[pId] ?? 0.0) + partySign * amt3;
       }
       final cId = toIntOrNull(v['voucher_ledger_id']);
-      if (cId != null) {
+      if (!isTransfer && cId != null) {
         ledgerDelta[cId] = (ledgerDelta[cId] ?? 0.0) - partySign * amt;
         ledgerDelta2[cId] = (ledgerDelta2[cId] ?? 0.0) - partySign * amt2;
         ledgerDelta3[cId] = (ledgerDelta3[cId] ?? 0.0) - partySign * amt3;
@@ -296,7 +298,7 @@ class LocalDb {
         final qty = toDouble(rawLine['quantity']).abs();
         final lessQty = toDouble(rawLine['less_quantity']).abs();
         final isReturn = toBool(rawLine['is_return']);
-        final lineSign = isReturn ? -partySign : partySign;
+        final lineSign = isReturn ? -stockSign : stockSign;
         final deltaG = lineSign * qty;
         final deltaN = lineSign * (qty + lessQty);
         itemGrossDelta[iid] = (itemGrossDelta[iid] ?? 0.0) + deltaG;
